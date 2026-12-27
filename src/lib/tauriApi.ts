@@ -1,0 +1,287 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { buildPackExercises } from "../data/presets";
+import type {
+  ActivePreset,
+  Difficulty,
+  Exercise,
+  RuntimeSnapshot,
+  Settings,
+} from "../types";
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await openUrl(url);
+  } else {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
+// Lightweight browser fallback so `npm run dev` also works outside Tauri
+let browserMockState: RuntimeSnapshot | null = null;
+const browserListeners = new Set<(snap: RuntimeSnapshot) => void>();
+
+function ensureBrowserMock(): RuntimeSnapshot {
+  if (browserMockState) return browserMockState;
+  const exercises = buildPackExercises("balanced", "medium");
+  const today = new Date().toISOString().slice(0, 10);
+  browserMockState = {
+    settings: {
+      workIntervalMin: 45,
+      snoozeMin: 10,
+      popupCorner: "bottom-right",
+      soundEnabled: true,
+      idleResetEnabled: true,
+      idleThresholdMin: 5,
+      weeklyRotation: false,
+      cheekyMode: true,
+      autostartInitialized: true,
+    },
+    activePreset: {
+      packId: "balanced",
+      difficulty: "medium",
+      customized: false,
+      lastRotationDate: today,
+    },
+    exercises,
+    today: {
+      date: today,
+      logs: [],
+      breaksTaken: 0,
+      snoozed: 0,
+      skipped: 0,
+    },
+    recentDays: [
+      { date: today, label: "Today", breaksTaken: 0, totalEntries: 0, goalPct: 0, isToday: true },
+    ],
+    streakDays: 0,
+    overallPct: 0,
+    mode: "working",
+    secondsRemaining: 45 * 60,
+    breakElapsedSeconds: 0,
+    suggestedExerciseId: exercises[0]?.id ?? null,
+    roastSeed: 0,
+    autostartEnabled: true,
+    idleSeconds: 0,
+  };
+  return browserMockState;
+}
+
+function recalcBrowserMock(s: RuntimeSnapshot): RuntimeSnapshot {
+  const doneMap = new Map<string, number>();
+  for (const log of s.today.logs) {
+    doneMap.set(log.exerciseId, (doneMap.get(log.exerciseId) ?? 0) + log.amount);
+  }
+  const sum = s.exercises.reduce((acc, ex) => {
+    const done = doneMap.get(ex.id) ?? 0;
+    return acc + Math.min(1, done / Math.max(1, ex.dailyGoal));
+  }, 0);
+  s.overallPct = s.exercises.length
+    ? Math.round((sum / s.exercises.length) * 100)
+    : 0;
+  const sorted = [...s.exercises].sort((a, b) => {
+    const ra = (doneMap.get(a.id) ?? 0) / Math.max(1, a.dailyGoal);
+    const rb = (doneMap.get(b.id) ?? 0) / Math.max(1, b.dailyGoal);
+    return ra - rb;
+  });
+  s.suggestedExerciseId = sorted[0]?.id ?? null;
+  const clone = structuredClone(s);
+  browserListeners.forEach((cb) => cb(clone));
+  return clone;
+}
+
+export const api = {
+  async getState(): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime()) return invoke<RuntimeSnapshot>("get_state");
+    return structuredClone(ensureBrowserMock());
+  },
+  async triggerReminder(): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime()) return invoke<RuntimeSnapshot>("trigger_reminder");
+    const s = ensureBrowserMock();
+    s.mode = "reminding";
+    s.roastSeed += 1;
+    return recalcBrowserMock(s);
+  },
+  async startBreak(): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime()) return invoke<RuntimeSnapshot>("start_break");
+    const s = ensureBrowserMock();
+    s.mode = "breaking";
+    s.breakElapsedSeconds = 0;
+    return recalcBrowserMock(s);
+  },
+  async acceptBreak(): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime()) return invoke<RuntimeSnapshot>("accept_break");
+    return this.startBreak();
+  },
+  async snoozeBreak(minutes?: number): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime())
+      return invoke<RuntimeSnapshot>("snooze_break", {
+        minutes: minutes ?? null,
+      });
+    const s = ensureBrowserMock();
+    s.today.snoozed += 1;
+    s.mode = "snoozed";
+    s.secondsRemaining = (minutes ?? s.settings.snoozeMin) * 60;
+    return recalcBrowserMock(s);
+  },
+  async skipBreak(): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime()) return invoke<RuntimeSnapshot>("skip_break");
+    const s = ensureBrowserMock();
+    s.today.skipped += 1;
+    s.mode = "working";
+    s.secondsRemaining = s.settings.workIntervalMin * 60;
+    return recalcBrowserMock(s);
+  },
+  async finishBreak(): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime()) return invoke<RuntimeSnapshot>("finish_break");
+    const s = ensureBrowserMock();
+    s.today.breaksTaken += 1;
+    s.mode = "working";
+    s.breakElapsedSeconds = 0;
+    s.secondsRemaining = s.settings.workIntervalMin * 60;
+    return recalcBrowserMock(s);
+  },
+  async togglePause(): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime()) return invoke<RuntimeSnapshot>("toggle_pause");
+    const s = ensureBrowserMock();
+    s.mode = s.mode === "paused" ? "working" : "paused";
+    return recalcBrowserMock(s);
+  },
+  async resetTimer(): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime()) return invoke<RuntimeSnapshot>("reset_timer");
+    const s = ensureBrowserMock();
+    s.mode = "working";
+    s.secondsRemaining = s.settings.workIntervalMin * 60;
+    return recalcBrowserMock(s);
+  },
+  async logActivity(
+    exerciseId: string,
+    amount: number,
+  ): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime())
+      return invoke<RuntimeSnapshot>("log_activity", { exerciseId, amount });
+    const s = ensureBrowserMock();
+    const ex = s.exercises.find((e) => e.id === exerciseId);
+    if (ex) {
+      s.today.logs.unshift({
+        id: String(Date.now()),
+        exerciseId: ex.id,
+        exerciseName: ex.name,
+        unit: ex.unit,
+        amount,
+        time: new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        timestamp: Date.now(),
+      });
+    }
+    return recalcBrowserMock(s);
+  },
+  async deleteLog(logId: string): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime()) return invoke<RuntimeSnapshot>("delete_log", { logId });
+    const s = ensureBrowserMock();
+    s.today.logs = s.today.logs.filter((l) => l.id !== logId);
+    return recalcBrowserMock(s);
+  },
+  async clearTodayLogs(): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime()) return invoke<RuntimeSnapshot>("clear_today_logs");
+    const s = ensureBrowserMock();
+    s.today.logs = [];
+    s.today.breaksTaken = 0;
+    s.today.snoozed = 0;
+    s.today.skipped = 0;
+    return recalcBrowserMock(s);
+  },
+  async updateSettings(settings: Settings): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime())
+      return invoke<RuntimeSnapshot>("update_settings", { settings });
+    const s = ensureBrowserMock();
+    s.settings = { ...settings };
+    return recalcBrowserMock(s);
+  },
+  async saveExercises(
+    exercises: Exercise[],
+    activePreset?: ActivePreset,
+  ): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime())
+      return invoke<RuntimeSnapshot>("save_exercises", {
+        exercises,
+        activePreset: activePreset ?? null,
+      });
+    const s = ensureBrowserMock();
+    s.exercises = exercises;
+    if (activePreset) s.activePreset = activePreset;
+    else s.activePreset.customized = true;
+    return recalcBrowserMock(s);
+  },
+  async applyPreset(
+    packId: string,
+    difficulty: Difficulty,
+    merge: boolean,
+  ): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime())
+      return invoke<RuntimeSnapshot>("apply_preset", {
+        packId,
+        difficulty,
+        merge,
+      });
+    const s = ensureBrowserMock();
+    const list = buildPackExercises(packId, difficulty);
+    if (merge) {
+      for (const ex of list) {
+        if (!s.exercises.some((e) => e.id === ex.id)) s.exercises.push(ex);
+      }
+      s.activePreset.customized = true;
+    } else {
+      s.exercises = list;
+      s.activePreset = { packId, difficulty, customized: false };
+    }
+    return recalcBrowserMock(s);
+  },
+  async resizePopup(height: number): Promise<void> {
+    if (isTauriRuntime()) {
+      await invoke("resize_popup", { height });
+    }
+  },
+  async openDashboard(): Promise<void> {
+    if (isTauriRuntime()) {
+      await invoke("open_dashboard");
+    }
+  },
+  async setAutostart(enabled: boolean): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime())
+      return invoke<RuntimeSnapshot>("set_autostart", { enabled });
+    const s = ensureBrowserMock();
+    s.autostartEnabled = enabled;
+    return recalcBrowserMock(s);
+  },
+  async subscribeState(
+    handler: (snap: RuntimeSnapshot) => void,
+  ): Promise<UnlistenFn> {
+    if (isTauriRuntime()) {
+      return listen<RuntimeSnapshot>("state-changed", (event) => {
+        handler(event.payload);
+      });
+    }
+    browserListeners.add(handler);
+    return () => {
+      browserListeners.delete(handler);
+    };
+  },
+  async subscribeChime(
+    handler: (kind: "reminder" | "complete") => void,
+  ): Promise<UnlistenFn> {
+    if (isTauriRuntime()) {
+      return listen<string>("play-chime", (event) => {
+        handler(event.payload === "complete" ? "complete" : "reminder");
+      });
+    }
+    return () => {};
+  },
+};

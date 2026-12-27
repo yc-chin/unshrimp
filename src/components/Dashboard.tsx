@@ -1,0 +1,1649 @@
+import {
+  Bell,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Flame,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Sliders,
+  Sparkles,
+  Trash2,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+import {
+  COLOR_SWATCH,
+  DIFFICULTY_TIERS,
+  EXERCISE_LIBRARY,
+  GROUP_DEFAULT_COLOR,
+  MUSCLE_GROUPS,
+  PRESET_PACKS,
+  WEEKLY_SPLIT,
+  buildExerciseFromLib,
+  buildPackExercises,
+  formatAmount,
+  formatMMSS,
+  formatUnitLabel,
+  getPostureRank,
+} from "../data/presets";
+import { playChime } from "../lib/audio";
+import { api } from "../lib/tauriApi";
+import type {
+  Difficulty,
+  Exercise,
+  MuscleGroup,
+  PopupCorner,
+  RuntimeSnapshot,
+  Unit,
+} from "../types";
+import { ExerciseGuideModal, type GuideTarget } from "./ExerciseGuideModal";
+
+type TabId = "goals" | "presets" | "settings";
+
+interface Props {
+  snapshot: RuntimeSnapshot;
+}
+
+export function Dashboard({ snapshot }: Props) {
+  const [tab, setTab] = useState<TabId>("goals");
+  const [previewTier, setPreviewTier] = useState<Difficulty>(
+    snapshot.activePreset.difficulty,
+  );
+  const [libFilter, setLibFilter] = useState<"All" | MuscleGroup>("All");
+  const [guideTarget, setGuideTarget] = useState<GuideTarget | null>(null);
+  const [editingExId, setEditingExId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // New custom activity form state
+  const [newName, setNewName] = useState("");
+  const [newGroup, setNewGroup] = useState<MuscleGroup>("Upper");
+  const [newUnit, setNewUnit] = useState<Unit>("reps");
+  const [newMuscles, setNewMuscles] = useState("");
+  const [newVideoUrl, setNewVideoUrl] = useState("");
+  const [newCues, setNewCues] = useState("");
+  const [newPerBreak, setNewPerBreak] = useState(15);
+  const [newDailyGoal, setNewDailyGoal] = useState(60);
+
+  const notify = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 2500);
+  };
+
+  const doneByExercise = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const log of snapshot.today.logs) {
+      map.set(log.exerciseId, (map.get(log.exerciseId) ?? 0) + log.amount);
+    }
+    return map;
+  }, [snapshot.today.logs]);
+
+  const completedGoalsCount = useMemo(() => {
+    return snapshot.exercises.filter(
+      (ex) => (doneByExercise.get(ex.id) ?? 0) >= ex.dailyGoal,
+    ).length;
+  }, [snapshot.exercises, doneByExercise]);
+
+  const cheeky = snapshot.settings.cheekyMode;
+  const activePack = PRESET_PACKS.find(
+    (p) => p.id === snapshot.activePreset.packId,
+  );
+  const activeTierMeta = DIFFICULTY_TIERS.find(
+    (t) => t.id === snapshot.activePreset.difficulty,
+  );
+  const activePlanLabel = `${activePack?.name ?? "Custom Plan"} · ${
+    activeTierMeta?.name ?? "Medium"
+  }${snapshot.activePreset.customized ? " (Custom)" : ""}`;
+
+  const postureRank = getPostureRank(snapshot.overallPct, cheeky);
+
+  const patchSettings = async (partial: Partial<typeof snapshot.settings>) => {
+    await api.updateSettings({ ...snapshot.settings, ...partial });
+  };
+
+  const handleToggleAutostart = async () => {
+    try {
+      const next = !snapshot.autostartEnabled;
+      await api.setAutostart(next);
+      notify(
+        next
+          ? "Unshrimp will launch quietly in your tray at login!"
+          : "Launch at login disabled",
+      );
+    } catch (err) {
+      notify(`Could not update startup setting: ${String(err)}`);
+    }
+  };
+
+  const handleQuickLog = async (ex: Exercise) => {
+    await api.logActivity(ex.id, ex.perBreak);
+    if (snapshot.settings.soundEnabled) playChime("complete");
+    notify(`Logged ${formatUnitLabel(ex.perBreak, ex.unit)} ${ex.name}`);
+  };
+
+  const handleApplyPack = async (packId: string, merge: boolean) => {
+    await api.applyPreset(packId, previewTier, merge);
+    const pack = PRESET_PACKS.find((p) => p.id === packId);
+    const tier = DIFFICULTY_TIERS.find((t) => t.id === previewTier);
+    notify(
+      merge
+        ? `Merged missing activities from ${pack?.name ?? "pack"}`
+        : `Switched to ${pack?.name ?? "pack"} (${tier?.name ?? previewTier})`,
+    );
+  };
+
+  const handleAddFromLibrary = async (libId: string) => {
+    if (snapshot.exercises.some((e) => e.id === libId)) {
+      notify("Already in your active plan");
+      return;
+    }
+    const ex = buildExerciseFromLib(libId, previewTier);
+    await api.saveExercises([...snapshot.exercises, ex]);
+    notify(`Added ${ex.name} to your active plan`);
+  };
+
+  const handleUpdateExercise = async (
+    exId: string,
+    patch: Partial<Exercise>,
+  ) => {
+    const next = snapshot.exercises.map((e) => {
+      if (e.id !== exId) return e;
+      const updated = { ...e, ...patch };
+      if (patch.muscleGroup) {
+        updated.colorKey = GROUP_DEFAULT_COLOR[patch.muscleGroup];
+      }
+      return updated;
+    });
+    await api.saveExercises(next);
+  };
+
+  const handleDeleteExercise = async (exId: string) => {
+    if (snapshot.exercises.length <= 1) {
+      notify("Keep at least one activity configured");
+      return;
+    }
+    const next = snapshot.exercises.filter((e) => e.id !== exId);
+    if (editingExId === exId) setEditingExId(null);
+    await api.saveExercises(next);
+    notify("Removed activity from active plan");
+  };
+
+  const handleCreateCustom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newName.trim();
+    if (!trimmed) return;
+    const cuesList = newCues
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const custom: Exercise = {
+      id: `custom_${Date.now()}`,
+      name: trimmed,
+      muscleGroup: newGroup,
+      muscles: newMuscles.trim() || newGroup,
+      unit: newUnit,
+      perBreak: Math.max(1, newPerBreak),
+      dailyGoal: Math.max(Math.max(1, newPerBreak), newDailyGoal),
+      colorKey: GROUP_DEFAULT_COLOR[newGroup],
+      videoUrl: newVideoUrl.trim(),
+      videoTitle: newVideoUrl.trim() ? `${trimmed} — Custom Guide` : "",
+      cues: cuesList.length
+        ? cuesList
+        : ["Focus on controlled reps and steady posture."],
+    };
+    await api.saveExercises([...snapshot.exercises, custom]);
+    setNewName("");
+    setNewMuscles("");
+    setNewVideoUrl("");
+    setNewCues("");
+    notify(`Created custom activity: ${trimmed}`);
+  };
+
+  const timerPillText =
+    snapshot.mode === "working"
+      ? formatMMSS(snapshot.secondsRemaining)
+      : snapshot.mode === "snoozed"
+        ? `zz ${formatMMSS(snapshot.secondsRemaining)}`
+        : snapshot.mode === "paused"
+          ? "Paused"
+          : snapshot.mode === "reminding"
+            ? "Break!"
+            : `Break ${formatMMSS(snapshot.breakElapsedSeconds)}`;
+
+  const ringCirc = 125.66;
+  const ringOffset = ringCirc - (ringCirc * Math.min(100, snapshot.overallPct)) / 100;
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--fg)]">
+      {/* Top Navigation Header */}
+      <header className="sticky top-0 z-30 bg-[var(--surface)]/95 backdrop-blur border-b border-[var(--border)] px-4 sm:px-6 py-2.5">
+        <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
+          {/* Brand + Tabs */}
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="flex items-center gap-2.5 shrink-0">
+              <img
+                src="/unshrimp-icon.png"
+                alt="Unshrimp mascot"
+                className="w-8 h-8 rounded-lg shadow-sm"
+              />
+              <div className="leading-tight">
+                <div className="font-extrabold text-sm tracking-tight">
+                  Unshrimp
+                </div>
+                <div className="text-xs text-[var(--fg-muted)] hidden sm:block">
+                  {cheeky
+                    ? "Degremlinize your spine"
+                    : "Break & movement tracker"}
+                </div>
+              </div>
+            </div>
+
+            <nav className="flex items-center gap-1 bg-[var(--surface-muted)] p-1 rounded-xl border border-[var(--border)]">
+              {(
+                [
+                  { id: "goals", label: "Daily Goals" },
+                  { id: "presets", label: "Presets & Library" },
+                  { id: "settings", label: "Settings" },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => setTab(item.id)}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    tab === item.id
+                      ? "bg-[var(--surface)] text-[var(--fg)] shadow-sm"
+                      : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+          </div>
+
+          {/* Live Timer & Quick Actions */}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => void api.togglePause()}
+              title={
+                snapshot.mode === "paused"
+                  ? "Resume countdown"
+                  : "Pause countdown"
+              }
+              className="px-2.5 py-1.5 rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] hover:border-[var(--brand)] text-xs font-mono font-semibold tabular-nums flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  snapshot.mode === "working"
+                    ? "bg-[var(--success)]"
+                    : snapshot.mode === "snoozed"
+                      ? "bg-[var(--warning)]"
+                      : snapshot.mode === "paused"
+                        ? "bg-[var(--fg-muted)]"
+                        : "bg-[var(--brand)] animate-gentle-pulse"
+                }`}
+              />
+              <span>{timerPillText}</span>
+              {snapshot.mode === "paused" ? (
+                <Play className="w-3 h-3 text-[var(--fg-muted)]" />
+              ) : (
+                <Pause className="w-3 h-3 text-[var(--fg-muted)]" />
+              )}
+            </button>
+
+            <button
+              onClick={() => void api.triggerReminder()}
+              className="px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+            >
+              <Bell className="w-3.5 h-3.5 text-[var(--brand)]" />
+              <span className="hidden sm:inline">Test Popup</span>
+            </button>
+
+            <button
+              onClick={() => void api.startBreak()}
+              className="px-3 py-1.5 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-semibold cursor-pointer transition-colors"
+            >
+              {cheeky ? "Unfold Now" : "Take Break"}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+        {/* ======================================================= */}
+        {/* TAB 1: DAILY GOALS & STREAK DASHBOARD                   */}
+        {/* ======================================================= */}
+        {tab === "goals" && (
+          <div className="space-y-5">
+            {/* Hero Summary Row */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              {/* Completion Ring + Posture Rank */}
+              <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 flex items-center justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <div className="text-xs text-[var(--fg-muted)] font-medium">
+                    {cheeky ? "Daily Spine Tax Paid" : "Daily Goal Completion"}
+                  </div>
+                  <div className="text-3xl font-extrabold tabular-nums">
+                    {snapshot.overallPct}%
+                  </div>
+                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] text-xs font-semibold">
+                    <Sparkles className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{postureRank}</span>
+                  </div>
+                  <div className="text-xs text-[var(--fg-muted)] pt-0.5">
+                    {completedGoalsCount} of {snapshot.exercises.length} targets
+                    reached
+                  </div>
+                </div>
+                <svg
+                  className="w-16 h-16 -rotate-90 shrink-0"
+                  viewBox="0 0 48 48"
+                >
+                  <circle
+                    cx="24"
+                    cy="24"
+                    r="20"
+                    fill="none"
+                    stroke="var(--surface-muted)"
+                    strokeWidth="5"
+                  />
+                  <circle
+                    cx="24"
+                    cy="24"
+                    r="20"
+                    fill="none"
+                    stroke="var(--brand)"
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCirc}
+                    strokeDashoffset={ringOffset}
+                    className="transition-all duration-500"
+                  />
+                </svg>
+              </div>
+
+              {/* Muscle Group Balance + 7-Day Streak */}
+              <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 flex flex-col justify-between gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--fg-muted)]">
+                    Muscle Balance
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-[var(--brand)]">
+                    <Flame className="w-3.5 h-3.5" />
+                    {snapshot.streakDays}d streak
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  {MUSCLE_GROUPS.map((g) => {
+                    const list = snapshot.exercises.filter(
+                      (e) => e.muscleGroup === g,
+                    );
+                    const color = COLOR_SWATCH[GROUP_DEFAULT_COLOR[g]];
+                    if (!list.length) {
+                      return (
+                        <div
+                          key={g}
+                          className="rounded-lg bg-[var(--surface-muted)] px-2 py-1.5 opacity-50 flex items-center justify-between text-xs"
+                        >
+                          <span>{g}</span>
+                          <span className="text-[var(--fg-muted)]">—</span>
+                        </div>
+                      );
+                    }
+                    const pct = Math.round(
+                      (list.reduce(
+                        (sum, e) =>
+                          sum +
+                          Math.min(
+                            1,
+                            (doneByExercise.get(e.id) ?? 0) /
+                              Math.max(1, e.dailyGoal),
+                          ),
+                        0,
+                      ) /
+                        list.length) *
+                        100,
+                    );
+                    return (
+                      <div
+                        key={g}
+                        className="rounded-lg bg-[var(--surface-muted)] px-2 py-1.5 space-y-1"
+                      >
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-medium">{g}</span>
+                          <span className="font-mono tabular-nums text-[var(--fg-muted)]">
+                            {pct}%
+                          </span>
+                        </div>
+                        <div className="w-full h-1 rounded-full bg-[var(--surface)] overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{ width: `${pct}%`, backgroundColor: color }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Mini 7-day strip */}
+                <div className="flex items-center justify-between gap-1 pt-1 border-t border-[var(--border)]">
+                  {snapshot.recentDays.map((d) => (
+                    <div
+                      key={d.date}
+                      title={`${d.date}: ${d.breaksTaken} breaks · ${d.goalPct}%`}
+                      className="flex flex-col items-center gap-1 flex-1"
+                    >
+                      <span
+                        className={`w-5 h-1.5 rounded-full ${
+                          d.goalPct >= 100
+                            ? "bg-[var(--success)]"
+                            : d.totalEntries > 0 || d.breaksTaken > 0
+                              ? "bg-[var(--brand)]"
+                              : "bg-[var(--surface-muted)]"
+                        }`}
+                      />
+                      <span
+                        className={`text-[11px] ${
+                          d.isToday
+                            ? "font-bold text-[var(--fg)]"
+                            : "text-[var(--fg-muted)]"
+                        }`}
+                      >
+                        {d.label.slice(0, 2)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Background Daemon Status Card */}
+              <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 flex flex-col justify-between gap-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs text-[var(--fg-muted)] font-medium">
+                      {snapshot.mode === "snoozed"
+                        ? "Snoozed Until"
+                        : "Next Break In"}
+                    </div>
+                    <div className="text-3xl font-extrabold font-mono tabular-nums">
+                      {snapshot.mode === "paused"
+                        ? "Paused"
+                        : snapshot.mode === "reminding"
+                          ? "NOW!"
+                          : snapshot.mode === "breaking"
+                            ? formatMMSS(snapshot.breakElapsedSeconds)
+                            : formatMMSS(snapshot.secondsRemaining)}
+                    </div>
+                  </div>
+                  <div className="text-right text-xs">
+                    <div className="font-bold tabular-nums">
+                      {snapshot.today.breaksTaken} breaks
+                    </div>
+                    <div className="text-[var(--fg-muted)]">
+                      {snapshot.today.snoozed} snz · {snapshot.today.skipped}{" "}
+                      skp
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-xs text-[var(--fg-muted)]">
+                  Runs quietly in your system tray when closed.
+                  {snapshot.autostartEnabled && " Auto-launches at login."}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => void api.togglePause()}
+                    className="flex-1 py-1.5 rounded-lg bg-[var(--surface-muted)] hover:opacity-85 border border-[var(--border)] text-xs font-semibold cursor-pointer"
+                  >
+                    {snapshot.mode === "paused" ? "Resume" : "Pause"}
+                  </button>
+                  <button
+                    onClick={() => void api.resetTimer()}
+                    className="px-3 py-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--surface-muted)] text-xs font-medium cursor-pointer flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Active Plan Targets Grid */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm font-bold">
+                    Today's Physical Activity Targets
+                  </h2>
+                  <span className="text-xs px-2.5 py-0.5 rounded-full bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg-muted)] font-medium">
+                    {activePlanLabel}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 text-xs font-medium">
+                  <button
+                    onClick={() => setTab("presets")}
+                    className="text-[var(--brand)] hover:underline cursor-pointer"
+                  >
+                    Switch preset pack
+                  </button>
+                  <button
+                    onClick={() => setTab("settings")}
+                    className="text-[var(--brand)] hover:underline cursor-pointer"
+                  >
+                    Customize goals
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {snapshot.exercises.map((ex) => {
+                  const done = doneByExercise.get(ex.id) ?? 0;
+                  const left = Math.max(0, ex.dailyGoal - done);
+                  const ratio = Math.min(
+                    100,
+                    Math.round((done / Math.max(1, ex.dailyGoal)) * 100),
+                  );
+                  const met = done >= ex.dailyGoal;
+                  const color = COLOR_SWATCH[ex.colorKey] ?? "#f97316";
+
+                  return (
+                    <div
+                      key={ex.id}
+                      className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg-muted)] font-medium">
+                            {ex.muscleGroup}
+                          </span>
+                          <span
+                            className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
+                              met
+                                ? "bg-[var(--success)] text-white"
+                                : "bg-[var(--surface-muted)] text-[var(--fg-muted)]"
+                            }`}
+                          >
+                            {met ? "Done ✓" : `${ratio}%`}
+                          </span>
+                        </div>
+                        <div>
+                          <div className="text-sm font-bold truncate">
+                            {ex.name}
+                          </div>
+                          <div className="text-xs text-[var(--fg-muted)] truncate">
+                            {ex.muscles}
+                          </div>
+                        </div>
+                        <div className="text-xl font-extrabold font-mono tabular-nums pt-0.5">
+                          {formatAmount(done, ex.unit)}{" "}
+                          <span className="text-xs font-normal text-[var(--fg-muted)]">
+                            / {formatUnitLabel(ex.dailyGoal, ex.unit)}
+                          </span>
+                        </div>
+                        <div className="text-xs text-[var(--fg-muted)]">
+                          {met
+                            ? "Daily goal conquered!"
+                            : `${formatUnitLabel(left, ex.unit)} left · ${formatUnitLabel(ex.perBreak, ex.unit)}/set`}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        <div className="w-full h-2 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{ width: `${ratio}%`, backgroundColor: color }}
+                          />
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => void handleQuickLog(ex)}
+                            className="flex-1 py-1.5 rounded-lg bg-[var(--surface-muted)] hover:bg-[var(--brand)] hover:text-white border border-[var(--border)] text-xs font-semibold cursor-pointer transition-colors"
+                          >
+                            + {formatUnitLabel(ex.perBreak, ex.unit)}
+                          </button>
+                          <button
+                            onClick={() => setGuideTarget(ex)}
+                            title="Form cues & YouTube tutorial"
+                            className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:border-[var(--brand)] hover:text-[var(--brand)] text-xs font-medium flex items-center gap-1 cursor-pointer shrink-0"
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            <span>Guide</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Today's Activity Log */}
+            <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold">Today's Activity Log</h2>
+                  <p className="text-xs text-[var(--fg-muted)]">
+                    Every micro-workout logged during breaks or manually
+                  </p>
+                </div>
+                {snapshot.today.logs.length > 0 && (
+                  <button
+                    onClick={() => void api.clearTodayLogs()}
+                    className="text-xs text-[var(--fg-muted)] hover:text-[var(--danger)] cursor-pointer"
+                  >
+                    Clear today
+                  </button>
+                )}
+              </div>
+
+              {snapshot.today.logs.length === 0 ? (
+                <div className="py-6 text-center text-xs text-[var(--fg-muted)]">
+                  {cheeky
+                    ? "Zero reps logged today. Your chair is currently winning — hit Unfold Now to fight back!"
+                    : "No activities logged yet today. Take a break or quick-log a set above."}
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--border)]">
+                  {snapshot.today.logs.map((entry) => {
+                    const ex = snapshot.exercises.find(
+                      (e) => e.id === entry.exerciseId,
+                    );
+                    const color =
+                      COLOR_SWATCH[ex?.colorKey ?? "coral"] ?? "#f97316";
+                    return (
+                      <div
+                        key={entry.id}
+                        className="py-2.5 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: color }}
+                          />
+                          <span className="font-semibold truncate">
+                            {entry.exerciseName}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-[var(--surface-muted)] font-mono tabular-nums">
+                            +{formatUnitLabel(entry.amount, entry.unit)}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span className="text-[var(--fg-muted)] tabular-nums">
+                            {entry.time}
+                          </span>
+                          <button
+                            onClick={() => void api.deleteLog(entry.id)}
+                            className="text-[var(--fg-muted)] hover:text-[var(--danger)] cursor-pointer"
+                          >
+                            Undo
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ======================================================= */}
+        {/* TAB 2: PRESET PACKS, DIFFICULTY & EXERCISE LIBRARY      */}
+        {/* ======================================================= */}
+        {tab === "presets" && (
+          <div className="space-y-5">
+            {/* Step 1: Difficulty Tier & Weekly Auto-Rotation */}
+            <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold">
+                    Preset Goal Packs by Muscle Group &amp; Difficulty
+                  </h2>
+                  <p className="text-xs text-[var(--fg-muted)] mt-0.5">
+                    Pick a difficulty tier and muscle group focus to load a
+                    ready-made daily routine — or merge &amp; customize anything
+                    freely.
+                  </p>
+                </div>
+                <span className="text-xs px-2.5 py-1 rounded-full bg-[var(--surface-muted)] border border-[var(--border)] font-semibold shrink-0">
+                  Active: {activePlanLabel}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {DIFFICULTY_TIERS.map((tier) => {
+                  const selected = tier.id === previewTier;
+                  return (
+                    <button
+                      key={tier.id}
+                      onClick={() => setPreviewTier(tier.id)}
+                      className={`text-left rounded-xl p-3 border transition-colors cursor-pointer ${
+                        selected
+                          ? "bg-[var(--brand-soft)] border-2 border-[var(--brand)]"
+                          : "bg-[var(--bg)] border-[var(--border)] hover:border-[var(--brand)]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-bold">{tier.name}</span>
+                        <span
+                          className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
+                            selected
+                              ? "bg-[var(--brand)] text-white"
+                              : "bg-[var(--surface)] border border-[var(--border)] text-[var(--fg-muted)]"
+                          }`}
+                        >
+                          {cheeky ? tier.cheekyTagline : tier.politeTagline}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[var(--fg-muted)] mt-1">
+                        {tier.summary}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Weekly Rotation Toggle */}
+              <div className="rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold">
+                      Auto-Rotate Muscle Groups by Weekday
+                    </div>
+                    <div className="text-xs text-[var(--fg-muted)]">
+                      Automatically loads a balanced weekly split each morning
+                      at your chosen difficulty tier
+                    </div>
+                  </div>
+                  <button
+                    onClick={() =>
+                      void patchSettings({
+                        weeklyRotation: !snapshot.settings.weeklyRotation,
+                      })
+                    }
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                      snapshot.settings.weeklyRotation
+                        ? "bg-[var(--brand)] text-white"
+                        : "bg-[var(--surface)] border border-[var(--border)] text-[var(--fg-muted)]"
+                    }`}
+                  >
+                    {snapshot.settings.weeklyRotation
+                      ? "Enabled (Auto-Split)"
+                      : "Off (Single Pack)"}
+                  </button>
+                </div>
+
+                {snapshot.settings.weeklyRotation && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {WEEKLY_SPLIT.map((slot) => {
+                      const pack = PRESET_PACKS.find(
+                        (p) => p.id === slot.packId,
+                      );
+                      return (
+                        <span
+                          key={slot.day}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs"
+                        >
+                          <strong>{slot.day}:</strong>{" "}
+                          <span className="text-[var(--fg-muted)]">
+                            {pack?.name.split(" ")[0]}
+                          </span>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Step 2: 5 Muscle Group Packs */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+              {PRESET_PACKS.map((pack) => {
+                const isCurrent =
+                  snapshot.activePreset.packId === pack.id &&
+                  snapshot.activePreset.difficulty === previewTier &&
+                  !snapshot.activePreset.customized;
+                const previewItems = buildPackExercises(pack.id, previewTier);
+
+                return (
+                  <div
+                    key={pack.id}
+                    className={`rounded-2xl bg-[var(--surface)] p-4 flex flex-col justify-between gap-3.5 ${
+                      isCurrent
+                        ? "border-2 border-[var(--brand)]"
+                        : "border border-[var(--border)]"
+                    }`}
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="text-sm font-bold">{pack.name}</h3>
+                            <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg-muted)]">
+                              {cheeky
+                                ? pack.cheekySubtitle
+                                : pack.politeSubtitle}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[var(--fg-muted)] mt-1">
+                            {pack.description}
+                          </p>
+                        </div>
+                        {isCurrent && (
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--success)] text-white font-semibold shrink-0">
+                            Active
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {pack.groups.map((g) => (
+                          <span
+                            key={g}
+                            className="text-xs px-2 py-0.5 rounded-md bg-[var(--surface-muted)] font-medium"
+                            style={{
+                              borderLeft: `3px solid ${COLOR_SWATCH[GROUP_DEFAULT_COLOR[g]]}`,
+                            }}
+                          >
+                            {g}
+                          </span>
+                        ))}
+                      </div>
+
+                      <div className="rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] divide-y divide-[var(--border)]">
+                        {previewItems.map((ex) => (
+                          <div
+                            key={ex.id}
+                            className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <button
+                                onClick={() => setGuideTarget(ex)}
+                                title="Form cues & YouTube guide"
+                                className="w-6 h-6 rounded-md bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--brand)] text-[var(--brand)] flex items-center justify-center shrink-0 cursor-pointer"
+                              >
+                                <Play className="w-3 h-3 fill-current" />
+                              </button>
+                              <div className="min-w-0">
+                                <div className="font-semibold truncate">
+                                  {ex.name}
+                                </div>
+                                <div className="text-[var(--fg-muted)] truncate">
+                                  {ex.muscles}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="text-right font-mono tabular-nums shrink-0">
+                              <div className="font-bold">
+                                {formatUnitLabel(ex.dailyGoal, ex.unit)}/day
+                              </div>
+                              <div className="text-[var(--fg-muted)]">
+                                {formatUnitLabel(ex.perBreak, ex.unit)}/set
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => void handleApplyPack(pack.id, false)}
+                        className="flex-1 py-1.5 px-3 rounded-lg bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-semibold cursor-pointer transition-colors"
+                      >
+                        {isCurrent
+                          ? "Active Plan"
+                          : `Use ${previewTier[0].toUpperCase() + previewTier.slice(1)} Pack`}
+                      </button>
+                      <button
+                        onClick={() => void handleApplyPack(pack.id, true)}
+                        className="px-3 py-1.5 rounded-lg bg-[var(--surface-muted)] hover:opacity-85 border border-[var(--border)] text-xs font-semibold cursor-pointer"
+                      >
+                        + Merge
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Step 3: Filterable Exercise Library */}
+            <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+                <div>
+                  <h3 className="text-sm font-bold">
+                    Exercise Library — Mix &amp; Match
+                  </h3>
+                  <p className="text-xs text-[var(--fg-muted)]">
+                    Add individual movements to your active plan or watch their
+                    form guide first
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(["All", ...MUSCLE_GROUPS] as const).map((g) => (
+                    <button
+                      key={g}
+                      onClick={() => setLibFilter(g)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
+                        libFilter === g
+                          ? "bg-[var(--brand)] text-white border-[var(--brand)]"
+                          : "bg-[var(--surface-muted)] text-[var(--fg-muted)] border-[var(--border)] hover:text-[var(--fg)]"
+                      }`}
+                    >
+                      {g}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {Object.values(EXERCISE_LIBRARY)
+                  .filter(
+                    (item) =>
+                      libFilter === "All" || item.muscleGroup === libFilter,
+                  )
+                  .map((item) => {
+                    const inPlan = snapshot.exercises.some(
+                      (e) => e.id === item.id,
+                    );
+                    const cfg = item.tiers[previewTier];
+                    return (
+                      <div
+                        key={item.id}
+                        className="rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] p-3 flex flex-col justify-between gap-2.5"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold truncate">
+                              {item.name}
+                            </span>
+                            <span className="text-xs px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--fg-muted)] shrink-0">
+                              {item.muscleGroup}
+                            </span>
+                          </div>
+                          <div className="text-xs text-[var(--fg-muted)] truncate">
+                            {item.muscles}
+                          </div>
+                          <div className="text-xs font-mono tabular-nums pt-0.5">
+                            <strong>
+                              {formatUnitLabel(cfg.perBreak, item.unit)}
+                            </strong>
+                            /set ·{" "}
+                            <strong>
+                              {formatUnitLabel(cfg.dailyGoal, item.unit)}
+                            </strong>
+                            /day
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            disabled={inPlan}
+                            onClick={() => void handleAddFromLibrary(item.id)}
+                            className={`flex-1 py-1.5 rounded-lg text-xs font-semibold ${
+                              inPlan
+                                ? "bg-[var(--surface)] border border-[var(--border)] text-[var(--fg-muted)] cursor-default"
+                                : "bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white cursor-pointer"
+                            }`}
+                          >
+                            {inPlan ? "✓ In Active Plan" : "+ Add to Plan"}
+                          </button>
+                          <button
+                            onClick={() => setGuideTarget(item)}
+                            className="px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--brand)] hover:text-[var(--brand)] text-xs font-medium flex items-center gap-1 cursor-pointer"
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            <span>Video</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ======================================================= */}
+        {/* TAB 3: SETTINGS, AUTOSTART & SELF-CUSTOMISATION         */}
+        {/* ======================================================= */}
+        {tab === "settings" && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Left Column: Timer, Popup, Autostart & Personality */}
+            <div className="lg:col-span-5 space-y-4">
+              {/* System & Startup */}
+              <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 space-y-3.5">
+                <div className="border-b border-[var(--border)] pb-2.5 flex items-center gap-2">
+                  <Sliders className="w-4 h-4 text-[var(--brand)]" />
+                  <div>
+                    <h2 className="text-sm font-bold">
+                      Startup, Idle &amp; Personality
+                    </h2>
+                    <p className="text-xs text-[var(--fg-muted)]">
+                      Background daemon behavior across reboots
+                    </p>
+                  </div>
+                </div>
+
+                {/* Launch at Login */}
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold">Launch at Login</div>
+                    <div className="text-xs text-[var(--fg-muted)]">
+                      Starts silently in the menu bar / tray on OS startup
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => void handleToggleAutostart()}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer shrink-0 ${
+                      snapshot.autostartEnabled
+                        ? "bg-[var(--brand)] text-white"
+                        : "bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg-muted)]"
+                    }`}
+                  >
+                    {snapshot.autostartEnabled ? "Enabled" : "Off"}
+                  </button>
+                </div>
+
+                {/* Idle Auto-Reset */}
+                <div className="pt-2.5 border-t border-[var(--border)] space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-bold">
+                        Auto-Reset When Away
+                      </div>
+                      <div className="text-xs text-[var(--fg-muted)]">
+                        Resets work timer if idle for{" "}
+                        {snapshot.settings.idleThresholdMin} min
+                      </div>
+                    </div>
+                    <button
+                      onClick={() =>
+                        void patchSettings({
+                          idleResetEnabled: !snapshot.settings.idleResetEnabled,
+                        })
+                      }
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer shrink-0 ${
+                        snapshot.settings.idleResetEnabled
+                          ? "bg-[var(--brand)] text-white"
+                          : "bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg-muted)]"
+                      }`}
+                    >
+                      {snapshot.settings.idleResetEnabled ? "Enabled" : "Off"}
+                    </button>
+                  </div>
+                  {snapshot.settings.idleResetEnabled && (
+                    <div className="flex items-center justify-between text-xs text-[var(--fg-muted)]">
+                      <span>Idle threshold (minutes)</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={30}
+                        value={snapshot.settings.idleThresholdMin}
+                        onChange={(e) =>
+                          void patchSettings({
+                            idleThresholdMin: Math.max(
+                              1,
+                              parseInt(e.target.value, 10) || 5,
+                            ),
+                          })
+                        }
+                        className="w-16 px-2 py-1 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg)] font-mono text-center"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Tone of Voice: Shrimp Roast vs Polite HR Mode */}
+                <div className="pt-2.5 border-t border-[var(--border)] flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold">Popup Tone</div>
+                    <div className="text-xs text-[var(--fg-muted)]">
+                      Switch to Polite HR Mode when screen-sharing
+                    </div>
+                  </div>
+                  <button
+                    onClick={() =>
+                      void patchSettings({
+                        cheekyMode: !snapshot.settings.cheekyMode,
+                      })
+                    }
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer shrink-0 ${
+                      cheeky
+                        ? "bg-[var(--brand)] text-white"
+                        : "bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg)]"
+                    }`}
+                  >
+                    {cheeky ? "Shrimp Roast" : "Polite HR"}
+                  </button>
+                </div>
+              </div>
+
+              {/* Interval & Corner Popup */}
+              <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 space-y-4">
+                <div className="border-b border-[var(--border)] pb-2.5">
+                  <h2 className="text-sm font-bold">
+                    Interval &amp; Corner Popup
+                  </h2>
+                  <p className="text-xs text-[var(--fg-muted)]">
+                    Tune work cadence, snooze length, corner anchor, and chime
+                  </p>
+                </div>
+
+                {/* Work Interval */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <label htmlFor="work-interval" className="font-bold">
+                      Work Interval
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        id="work-interval"
+                        type="number"
+                        min={1}
+                        max={180}
+                        value={snapshot.settings.workIntervalMin}
+                        onChange={(e) =>
+                          void patchSettings({
+                            workIntervalMin: Math.max(
+                              1,
+                              parseInt(e.target.value, 10) || 45,
+                            ),
+                          })
+                        }
+                        className="w-16 px-2 py-0.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] font-mono font-bold text-center tabular-nums"
+                      />
+                      <span className="text-[var(--fg-muted)]">min</span>
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={120}
+                    step={5}
+                    value={Math.min(120, snapshot.settings.workIntervalMin)}
+                    onChange={(e) =>
+                      void patchSettings({
+                        workIntervalMin: parseInt(e.target.value, 10) || 45,
+                      })
+                    }
+                    className="w-full accent-[var(--brand)] cursor-pointer"
+                  />
+                  <div className="flex justify-between text-xs text-[var(--fg-muted)]">
+                    <span>5m</span>
+                    <span>30m</span>
+                    <span>60m</span>
+                    <span>90m</span>
+                    <span>120m</span>
+                  </div>
+                </div>
+
+                {/* Snooze Duration */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold">Snooze Duration</span>
+                    <span className="font-mono font-semibold tabular-nums">
+                      {snapshot.settings.snoozeMin} min
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[5, 10, 15, 20].map((m) => (
+                      <button
+                        key={m}
+                        onClick={() => void patchSettings({ snoozeMin: m })}
+                        className={`px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
+                          snapshot.settings.snoozeMin === m
+                            ? "bg-[var(--brand)] text-white border-[var(--brand)]"
+                            : "bg-[var(--surface-muted)] border-[var(--border)] hover:border-[var(--brand)]"
+                        }`}
+                      >
+                        {m}m
+                      </button>
+                    ))}
+                    <input
+                      type="number"
+                      min={1}
+                      max={120}
+                      value={snapshot.settings.snoozeMin}
+                      onChange={(e) =>
+                        void patchSettings({
+                          snoozeMin: Math.max(
+                            1,
+                            parseInt(e.target.value, 10) || 10,
+                          ),
+                        })
+                      }
+                      aria-label="Custom snooze minutes"
+                      className="w-16 px-2 py-1 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] text-xs font-mono text-center"
+                    />
+                  </div>
+                </div>
+
+                {/* 4-Corner Placement */}
+                <div className="space-y-1.5 pt-2 border-t border-[var(--border)]">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold">Popup Screen Corner</span>
+                    <button
+                      onClick={() => void api.triggerReminder()}
+                      className="text-[var(--brand)] hover:underline cursor-pointer font-medium"
+                    >
+                      Preview popup
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { id: "top-left", label: "Top-Left" },
+                        { id: "top-right", label: "Top-Right" },
+                        { id: "bottom-left", label: "Bottom-Left" },
+                        { id: "bottom-right", label: "Bottom-Right" },
+                      ] as Array<{ id: PopupCorner; label: string }>
+                    ).map((c) => (
+                      <button
+                        key={c.id}
+                        onClick={() =>
+                          void patchSettings({ popupCorner: c.id })
+                        }
+                        className={`py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                          snapshot.settings.popupCorner === c.id
+                            ? "bg-[var(--brand)] text-white border-[var(--brand)]"
+                            : "bg-[var(--surface-muted)] border-[var(--border)] hover:border-[var(--brand)]"
+                        }`}
+                      >
+                        {c.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Chime */}
+                <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold">Gentle Audio Chime</div>
+                    <div className="text-xs text-[var(--fg-muted)]">
+                      Soft tone on reminder &amp; hold completion
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => playChime("reminder")}
+                      className="px-2.5 py-1 rounded-lg border border-[var(--border)] hover:bg-[var(--surface-muted)] text-xs cursor-pointer"
+                    >
+                      Test
+                    </button>
+                    <button
+                      onClick={() =>
+                        void patchSettings({
+                          soundEnabled: !snapshot.settings.soundEnabled,
+                        })
+                      }
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer ${
+                        snapshot.settings.soundEnabled
+                          ? "bg-[var(--brand)] text-white"
+                          : "bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg-muted)]"
+                      }`}
+                    >
+                      {snapshot.settings.soundEnabled ? (
+                        <>
+                          <Volume2 className="w-3.5 h-3.5" /> On
+                        </>
+                      ) : (
+                        <>
+                          <VolumeX className="w-3.5 h-3.5" /> Muted
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column: Active Activities Self-Customisation + Create Custom */}
+            <div className="lg:col-span-7 rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 space-y-4 h-fit">
+              <div className="border-b border-[var(--border)] pb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold">
+                    My Active Activities &amp; Self-Customisation
+                  </h2>
+                  <p className="text-xs text-[var(--fg-muted)]">
+                    Edit any goal, muscle tag, form cues, or attach your own
+                    YouTube/guide link
+                  </p>
+                </div>
+                <button
+                  onClick={() => setTab("presets")}
+                  className="text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+                >
+                  Browse presets →
+                </button>
+              </div>
+
+              <div className="space-y-2.5">
+                {snapshot.exercises.map((ex) => {
+                  const isOpen = editingExId === ex.id;
+                  const color = COLOR_SWATCH[ex.colorKey] ?? "#f97316";
+                  return (
+                    <div
+                      key={ex.id}
+                      className="rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] p-3 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-[140px]">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: color }}
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-bold truncate">
+                                {ex.name}
+                              </span>
+                              <span className="text-xs px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--fg-muted)]">
+                                {ex.muscleGroup}
+                              </span>
+                            </div>
+                            <div className="text-xs text-[var(--fg-muted)]">
+                              {ex.unit === "sec"
+                                ? "Timed hold (sec)"
+                                : "Repetitions"}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <label className="flex items-center gap-1 text-[var(--fg-muted)]">
+                            Set:
+                            <input
+                              type="number"
+                              min={1}
+                              value={ex.perBreak}
+                              onChange={(e) =>
+                                void handleUpdateExercise(ex.id, {
+                                  perBreak: Math.max(
+                                    1,
+                                    parseInt(e.target.value, 10) || 1,
+                                  ),
+                                })
+                              }
+                              className="w-14 px-1.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--fg)] font-mono text-center tabular-nums"
+                            />
+                          </label>
+                          <label className="flex items-center gap-1 text-[var(--fg-muted)]">
+                            Goal:
+                            <input
+                              type="number"
+                              min={1}
+                              value={ex.dailyGoal}
+                              onChange={(e) =>
+                                void handleUpdateExercise(ex.id, {
+                                  dailyGoal: Math.max(
+                                    1,
+                                    parseInt(e.target.value, 10) || 1,
+                                  ),
+                                })
+                              }
+                              className="w-14 px-1.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--fg)] font-mono text-center tabular-nums"
+                            />
+                          </label>
+                          <button
+                            onClick={() => setGuideTarget(ex)}
+                            className="px-2 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--brand)] text-[var(--brand)] font-medium cursor-pointer"
+                          >
+                            Video
+                          </button>
+                          <button
+                            onClick={() =>
+                              setEditingExId(isOpen ? null : ex.id)
+                            }
+                            className="px-2 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--brand)] font-medium flex items-center gap-0.5 cursor-pointer"
+                          >
+                            <span>{isOpen ? "Close" : "Edit"}</span>
+                            {isOpen ? (
+                              <ChevronUp className="w-3 h-3" />
+                            ) : (
+                              <ChevronDown className="w-3 h-3" />
+                            )}
+                          </button>
+                          <button
+                            onClick={() => void handleDeleteExercise(ex.id)}
+                            aria-label={`Remove ${ex.name}`}
+                            className="p-1 text-[var(--fg-muted)] hover:text-[var(--danger)] cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {isOpen && (
+                        <div className="pt-2.5 border-t border-[var(--border)] grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                          <label className="flex flex-col gap-1 text-[var(--fg-muted)]">
+                            Activity Name
+                            <input
+                              type="text"
+                              value={ex.name}
+                              onChange={(e) =>
+                                void handleUpdateExercise(ex.id, {
+                                  name: e.target.value,
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--fg)]"
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1 text-[var(--fg-muted)]">
+                            Muscle Group
+                            <select
+                              value={ex.muscleGroup}
+                              onChange={(e) =>
+                                void handleUpdateExercise(ex.id, {
+                                  muscleGroup: e.target.value as MuscleGroup,
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--fg)]"
+                            >
+                              {MUSCLE_GROUPS.map((g) => (
+                                <option key={g} value={g}>
+                                  {g}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="flex flex-col gap-1 text-[var(--fg-muted)]">
+                            Unit
+                            <select
+                              value={ex.unit}
+                              onChange={(e) =>
+                                void handleUpdateExercise(ex.id, {
+                                  unit: e.target.value as Unit,
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--fg)]"
+                            >
+                              <option value="reps">Count (reps)</option>
+                              <option value="sec">Timed hold (seconds)</option>
+                            </select>
+                          </label>
+                          <label className="flex flex-col gap-1 text-[var(--fg-muted)]">
+                            Target Muscles
+                            <input
+                              type="text"
+                              value={ex.muscles}
+                              onChange={(e) =>
+                                void handleUpdateExercise(ex.id, {
+                                  muscles: e.target.value,
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--fg)]"
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1 text-[var(--fg-muted)] sm:col-span-2">
+                            YouTube / Tutorial Resource URL
+                            <input
+                              type="url"
+                              value={ex.videoUrl}
+                              placeholder="https://www.youtube.com/watch?v=..."
+                              onChange={(e) =>
+                                void handleUpdateExercise(ex.id, {
+                                  videoUrl: e.target.value,
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--fg)]"
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1 text-[var(--fg-muted)] sm:col-span-2">
+                            Quick Form Cues (separate tips with ;)
+                            <input
+                              type="text"
+                              value={ex.cues.join("; ")}
+                              onChange={(e) =>
+                                void handleUpdateExercise(ex.id, {
+                                  cues: e.target.value
+                                    .split(";")
+                                    .map((s) => s.trim())
+                                    .filter(Boolean),
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--fg)]"
+                            />
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Create Custom Activity Form */}
+              <form
+                onSubmit={(e) => void handleCreateCustom(e)}
+                className="pt-3 border-t border-[var(--border)] space-y-2.5"
+              >
+                <div className="text-xs font-bold">
+                  Create Custom Physical Activity
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    placeholder="Name (e.g., Jumping Jacks)"
+                    className="px-3 py-1.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] text-xs outline-none focus:border-[var(--brand)]"
+                  />
+                  <select
+                    value={newGroup}
+                    onChange={(e) => setNewGroup(e.target.value as MuscleGroup)}
+                    className="px-3 py-1.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] text-xs outline-none focus:border-[var(--brand)]"
+                  >
+                    {MUSCLE_GROUPS.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={newUnit}
+                    onChange={(e) => setNewUnit(e.target.value as Unit)}
+                    className="px-3 py-1.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] text-xs outline-none focus:border-[var(--brand)]"
+                  >
+                    <option value="reps">Count (reps)</option>
+                    <option value="sec">Timed hold (seconds)</option>
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={newMuscles}
+                    onChange={(e) => setNewMuscles(e.target.value)}
+                    placeholder="Target muscles (optional)"
+                    className="px-3 py-1.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] text-xs outline-none focus:border-[var(--brand)]"
+                  />
+                  <input
+                    type="url"
+                    value={newVideoUrl}
+                    onChange={(e) => setNewVideoUrl(e.target.value)}
+                    placeholder="YouTube / guide URL (optional)"
+                    className="px-3 py-1.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] text-xs outline-none focus:border-[var(--brand)]"
+                  />
+                </div>
+
+                <input
+                  type="text"
+                  value={newCues}
+                  onChange={(e) => setNewCues(e.target.value)}
+                  placeholder="Quick form cues separated by ; (optional)"
+                  className="w-full px-3 py-1.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] text-xs outline-none focus:border-[var(--brand)]"
+                />
+
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="text-xs text-[var(--fg-muted)] flex flex-col gap-1">
+                    Per break
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={newPerBreak}
+                      onChange={(e) =>
+                        setNewPerBreak(
+                          Math.max(1, parseInt(e.target.value, 10) || 1),
+                        )
+                      }
+                      className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] text-xs text-[var(--fg)] font-mono"
+                    />
+                  </label>
+                  <label className="text-xs text-[var(--fg-muted)] flex flex-col gap-1">
+                    Daily goal
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={newDailyGoal}
+                      onChange={(e) =>
+                        setNewDailyGoal(
+                          Math.max(1, parseInt(e.target.value, 10) || 1),
+                        )
+                      }
+                      className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] text-xs text-[var(--fg)] font-mono"
+                    />
+                  </label>
+                  <div className="flex items-end">
+                    <button
+                      type="submit"
+                      className="w-full py-1.5 px-3 rounded-lg bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Custom</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Exercise Form Guide & YouTube Video Modal */}
+      <ExerciseGuideModal
+        exercise={guideTarget}
+        onClose={() => setGuideTarget(null)}
+      />
+
+      {/* Toast Feedback */}
+      {toast && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full bg-[var(--fg)] text-[var(--bg)] text-xs font-semibold shadow-lg flex items-center gap-1.5 animate-pop-in">
+          <Check className="w-3.5 h-3.5 text-[var(--brand)]" />
+          <span>{toast}</span>
+        </div>
+      )}
+    </div>
+  );
+}
