@@ -10,7 +10,9 @@
 
 You do **not** need to install any developer tools or use a terminal. Just download the installer for your computer:
 
-👉 **[Download the Latest Version of Unshrimp](https://github.com/yc-chin/unshrimp/releases/latest)**
+👉 **[Download the Latest Version of Unshrimp](https://github.com/yc-chin/unshrimp/releases/latest)**  
+📄 **[1-Page Visual Quickstart (PDF)](./docs/Unshrimp-Quickstart.pdf)** *(best for printing or sharing — 1 page with visuals)*  
+📖 **[Full Plain-English User Guide](./USER_GUIDE.md)** *(detailed walkthrough & troubleshooting)*
 
 Scroll down to the **Assets** section on that page and pick the file for your system:
 

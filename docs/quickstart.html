@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Unshrimp — 1-Page Visual Quickstart</title>
+  <style>
+    :root {
+      --bg: #faf8f6;
+      --card: #ffffff;
+      --content: #f4efe9;
+      --sidebar: #fbf9f6;
+      --border: #e5ddd5;
+      --fg: #1c1917;
+      --muted: #5c534c;
+      --brand: #ea580c;
+      --brand-soft: #fff1e8;
+      --success: #059669;
+      --danger: #dc2626;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 13px;
+      line-height: 1.42;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1.5px solid var(--border);
+      border-radius: 16px;
+      padding: 15px 16px;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      background: linear-gradient(135deg, #ffffff 0%, #fff7f2 100%);
+      border-color: #f3d2be;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .mascot {
+      width: 56px;
+      height: 56px;
+      border-radius: 13px;
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .mascot-mini {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      vertical-align: middle;
+    }
+
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--brand-soft);
+      color: var(--brand);
+      border: 1px solid #f6cdb4;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .subtitle {
+      margin: 3px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 7px 12px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--fg);
+    }
+
+    .btn-primary {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #ffffff;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    @media (max-width: 740px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+
+    .step-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .step-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .step-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .step-num {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      background: var(--brand);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+
+    .step-meta {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .file-table {
+      background: var(--content);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      overflow: hidden;
+    }
+
+    .file-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5.5px 10px;
+      font-size: 11.5px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .file-row:last-child { border-bottom: none; }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10.5px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 6px;
+      font-weight: 600;
+    }
+
+    .sub-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    .mini-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .mini-box {
+      background: var(--sidebar);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .mini-box-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .mini-inner {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .chip-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .chip-outline {
+      border: 1.5px solid var(--brand);
+      color: var(--brand);
+      border-radius: 6px;
+      padding: 1px 6px;
+      font-weight: 700;
+      font-size: 10.5px;
+    }
+
+    .chip-solid {
+      background: var(--brand);
+      color: #ffffff;
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-weight: 700;
+      font-size: 10.5px;
+    }
+
+    .muted-copy {
+      margin: 0;
+      color: var(--muted);
+      font-size: 11.5px;
+    }
+
+    .bar-strip {
+      background: var(--content);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 9px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      font-size: 11px;
+    }
+
+    .tray-highlight {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: 7px;
+      border: 2px solid var(--brand);
+      background: var(--card);
+      font-weight: 700;
+      font-size: 11px;
+    }
+
+    .caret-box {
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      font-weight: 800;
+    }
+
+    .divider-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding-top: 7px;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+    }
+
+    /* Corner popup mockup */
+    .popup-stage {
+      background: var(--content);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px;
+    }
+
+    .popup-card {
+      background: var(--card);
+      border: 2px solid var(--brand);
+      border-radius: 12px;
+      padding: 9px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      box-shadow: 0 4px 12px rgba(28, 25, 23, 0.08);
+    }
+
+    .popup-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .popup-tag {
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--brand);
+    }
+
+    .popup-btns {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .pbtn-main {
+      flex: 1;
+      text-align: center;
+      background: var(--brand);
+      color: #ffffff;
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .pbtn-sec {
+      background: var(--content);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .pbtn-ghost {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 7px;
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .mini-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .feature-chip {
+      background: var(--content);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 6px 8px;
+      font-size: 11px;
+    }
+
+    .feature-chip > strong {
+      display: block;
+      font-size: 11.5px;
+      margin-bottom: 1px;
+    }
+
+    /* Spine-o-Meter strip */
+    .spine-banner {
+      background: var(--content);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 7px 9px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .spine-side {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .spine-svg {
+      width: 38px;
+      height: 44px;
+      border-radius: 8px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .tip-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+    }
+
+    .tip-card {
+      background: var(--sidebar);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 8px;
+      font-size: 11px;
+      line-height: 1.38;
+    }
+
+    .tip-card > strong {
+      display: block;
+      font-size: 11.5px;
+      margin-bottom: 2px;
+      color: var(--fg);
+    }
+
+    .tip-card > span { color: var(--muted); }
+    .tip-card > span strong { color: var(--fg); font-weight: 700; }
+
+    .footer {
+      background: var(--card);
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 13px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .footer strong { color: var(--fg); }
+
+    .url-print {
+      display: none;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--brand);
+    }
+
+    @media print {
+      @page { size: letter portrait; margin: 7.5mm; }
+      html, body { background: #ffffff; }
+      .page { padding: 0; gap: 9px; max-width: none; }
+      .card { padding: 11px 12px; border-radius: 12px; break-inside: avoid; }
+      .no-print { display: none !important; }
+      .url-print { display: inline-block; margin-top: 2px; }
+      .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+
+    <!-- HEADER -->
+    <header class="card header">
+      <div class="brand-row">
+        <img
+          id="mascot-img"
+          class="mascot"
+          alt="Unshrimp office-shrimp mascot"
+          src="data:image/webp;base64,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"
+        />
+        <div>
+          <div class="title-row">
+            <h1>Unshrimp — 1-Page Quickstart</h1>
+            <span class="pill">Free · Windows, Mac &amp; Linux</span>
+          </div>
+          <p class="subtitle">
+            Sits quietly near your clock, nudges you in the corner when it's time to move, and tracks quick daily exercises. No account or login needed.
+          </p>
+          <span class="url-print">Download: https://github.com/yc-chin/unshrimp/releases/latest</span>
+        </div>
+      </div>
+
+      <div class="header-actions no-print">
+        <button id="boss-btn" class="btn" onclick="toggleBossPreview()">Preview Boss Mode</button>
+        <button class="btn" onclick="window.print()">Print / Save PDF</button>
+        <a class="btn btn-primary" href="https://github.com/yc-chin/unshrimp/releases/latest" target="_blank" rel="noopener noreferrer">Download Latest ↗</a>
+      </div>
+    </header>
+
+    <!-- 2x2 STEPS GRID -->
+    <div class="grid-2">
+
+      <!-- STEP 1 -->
+      <section class="card step-card">
+        <div>
+          <div class="step-head" style="margin-bottom: 10px;">
+            <div class="step-title-wrap">
+              <span class="step-num">1</span>
+              <h2>Download &amp; Install (1 Minute)</h2>
+            </div>
+            <span class="step-meta">Click 1 file</span>
+          </div>
+
+          <div class="file-table">
+            <div class="file-row">
+              <strong>Windows 10 / 11</strong>
+              <code>Unshrimp_*_x64-setup.exe</code>
+            </div>
+            <div class="file-row">
+              <strong>Mac (2020+, M1–M4)</strong>
+              <code>Unshrimp_*_aarch64.dmg</code>
+            </div>
+            <div class="file-row">
+              <strong>Mac (Older Intel)</strong>
+              <code>Unshrimp_*_x64.dmg</code>
+            </div>
+            <div class="file-row">
+              <strong>Linux (Ubuntu / Mint)</strong>
+              <code>Unshrimp_*_amd64.deb</code>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="sub-label">See a security warning on first open? Totally normal for free apps:</div>
+          <div class="mini-2">
+            <div class="mini-box">
+              <div class="mini-box-head">
+                <span>Windows Popup</span>
+                <span style="color:var(--muted);font-weight:600;">2 clicks</span>
+              </div>
+              <div class="mini-inner">
+                <strong>"Windows protected your PC"</strong>
+                <div class="chip-row">
+                  <span class="chip-outline">1. More info</span>
+                  <span>→</span>
+                  <span class="chip-solid">2. Run anyway</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="mini-box">
+              <div class="mini-box-head">
+                <span>Mac First Open</span>
+                <span style="color:var(--muted);font-weight:600;">Drag &amp; allow</span>
+              </div>
+              <div class="mini-inner">
+                <span>Drag app → <strong>Applications</strong>, then:</span>
+                <div class="chip-row">
+                  <strong>Privacy &amp; Security</strong>
+                  <span>→</span>
+                  <span class="chip-solid">Open Anyway</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 2 -->
+      <section class="card step-card">
+        <div style="display:flex;flex-direction:column;gap:9px;">
+          <div class="step-head">
+            <div class="step-title-wrap">
+              <span class="step-num">2</span>
+              <h2>Where It Lives (Near Your Clock)</h2>
+            </div>
+            <span class="pill">Auto-starts at login</span>
+          </div>
+
+          <p class="muted-copy">
+            Clicking <strong style="color:var(--fg);">X</strong> hides the window—it does <strong style="color:var(--fg);">not</strong> turn Unshrimp off! It keeps counting down quietly near your clock and remembers your timer even if you reopen it.
+          </p>
+
+          <div class="mini-box">
+            <div class="mini-box-head">
+              <span>Windows (Bottom-Right Taskbar)</span>
+              <span style="color:var(--muted);font-weight:600;">Hover icon for timer · Click ^ if hidden</span>
+            </div>
+            <div class="bar-strip">
+              <span class="caret-box">^</span>
+              <span class="tray-highlight">
+                <img class="mascot-mini" alt="" />
+                <span style="color:var(--brand);">Click shrimp!</span>
+              </span>
+              <span style="color:var(--muted);font-family:monospace;">10:42 AM</span>
+            </div>
+          </div>
+
+          <div class="mini-box">
+            <div class="mini-box-head">
+              <span>Mac (Top-Right Menu Bar)</span>
+              <span style="color:var(--muted);font-weight:600;">Shows live timer &amp; %</span>
+            </div>
+            <div class="bar-strip">
+              <span class="tray-highlight" style="font-family:monospace;">
+                <img class="mascot-mini" alt="" />
+                <span>42m · 35%</span>
+              </span>
+              <span style="color:var(--muted);font-family:monospace;">Tue 10:42</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="divider-row">
+          <div><strong>Left-click icon:</strong> Open / hide dashboard</div>
+          <div><strong>Right-click icon:</strong> Break, pause, or Quit</div>
+        </div>
+      </section>
+
+      <!-- STEP 3 -->
+      <section class="card step-card">
+        <div style="display:flex;flex-direction:column;gap:9px;">
+          <div class="step-head">
+            <div class="step-title-wrap">
+              <span class="step-num">3</span>
+              <h2>When Break Time Pops Up</h2>
+            </div>
+            <span class="step-meta">Won't interrupt typing</span>
+          </div>
+
+          <div class="popup-stage">
+            <div class="popup-card">
+              <div class="popup-top">
+                <div style="display:flex;align-items:center;gap:7px;">
+                  <img class="mascot-mini" style="width:22px;height:22px;" alt="" />
+                  <span id="mock-tag" class="popup-tag">Code Prawn Dispatch</span>
+                </div>
+                <span class="pill" style="background:var(--content);color:var(--muted);border-color:var(--border);">Upper</span>
+              </div>
+              <div>
+                <div id="mock-headline" style="font-size:12.5px;font-weight:800;">Your spine has assumed the geometry of a croissant. Stand up.</div>
+                <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">
+                  Suggested: <strong style="color:var(--fg);">20 reps Push-ups</strong> (20/50 today)
+                </div>
+              </div>
+              <div class="popup-btns">
+                <span id="mock-accept" class="pbtn-main">Unfold &amp; Pay Tax</span>
+                <span id="mock-snooze" class="pbtn-sec">Bribe 10m</span>
+                <span id="mock-skip" class="pbtn-ghost">Stay Prawn</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="sub-label">Click the orange button to expand the break logger:</div>
+          <div class="mini-3">
+            <div class="feature-chip">
+              <strong>1-Click Log</strong>
+              <span style="color:var(--muted);">Pick any move &amp; tap Log Set</span>
+            </div>
+            <div class="feature-chip">
+              <strong>30s Hold Timer</strong>
+              <span style="color:var(--muted);">Countdown + chime for holds</span>
+            </div>
+            <div class="feature-chip">
+              <strong>Video Guide</strong>
+              <span style="color:var(--muted);">Form cues &amp; YouTube link</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 4 -->
+      <section class="card step-card">
+        <div style="display:flex;flex-direction:column;gap:9px;">
+          <div class="step-head">
+            <div class="step-title-wrap">
+              <span class="step-num">4</span>
+              <h2>Track Progress &amp; Make It Yours</h2>
+            </div>
+            <span class="step-meta">3 tabs in Spine HQ</span>
+          </div>
+
+          <!-- Spine-o-Meter Evolution Visual -->
+          <div class="spine-banner">
+            <div class="spine-side">
+              <svg viewBox="0 0 56 64" class="spine-svg">
+                <line x1="26" y1="8" x2="26" y2="56" stroke="#d6ccc2" stroke-width="1.5" stroke-dasharray="3 3" />
+                <path d="M 26 54 Q 6 20 44 18" fill="none" stroke="#dc2626" stroke-width="3.5" stroke-linecap="round" />
+                <circle cx="44" cy="18" r="4.5" fill="#dc2626" />
+              </svg>
+              <div style="font-size:11.5px;">
+                <strong>0% · Hunched</strong>
+                <div id="mock-rank-low" style="color:var(--muted);">Sentient Croissant</div>
+              </div>
+            </div>
+
+            <div style="font-size:11px;font-weight:800;color:var(--brand);white-space:nowrap;">Log reps →</div>
+
+            <div class="spine-side">
+              <svg viewBox="0 0 56 64" class="spine-svg">
+                <line x1="28" y1="8" x2="28" y2="56" stroke="#d6ccc2" stroke-width="1.5" stroke-dasharray="3 3" />
+                <path d="M 28 54 Q 28 34 28 14" fill="none" stroke="#059669" stroke-width="3.5" stroke-linecap="round" />
+                <circle cx="28" cy="14" r="4.5" fill="#059669" />
+              </svg>
+              <div style="font-size:11.5px;">
+                <strong>100% · Upright</strong>
+                <div id="mock-rank-high" style="color:var(--muted);">Apex Demigod</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tip-grid">
+            <div class="tip-card">
+              <strong>Presets &amp; Library</strong>
+              <span>Pick Light / Medium / Hard + a muscle pack (including <em>Office No-Floor</em>!) or weekday auto-rotation.</span>
+            </div>
+            <div class="tip-card">
+              <strong>Customise Anything</strong>
+              <span>In <strong>Settings</strong>, change break interval (e.g. 45m), screen corner, rep goals, or add custom moves + YouTube URLs.</span>
+            </div>
+            <div class="tip-card">
+              <strong>Boss Mode Disguise</strong>
+              <span>Sharing your screen? Tap <strong>Boss Mode</strong> in the top bar to hide all shrimp jokes instantly.</span>
+            </div>
+            <div class="tip-card">
+              <strong>Away Auto-Reset</strong>
+              <span>Step away for 5+ min? Unshrimp detects you're idle and resets the timer automatically.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- FOOTER FAQ STRIP -->
+    <footer class="footer">
+      <span><strong>In a meeting?</strong> Click the timer pill or right-click tray icon → Pause.</span>
+      <span><strong>Quit completely?</strong> Right-click tray shrimp → Quit.</span>
+      <span><strong>Updating?</strong> Run the new installer—your logs &amp; goals stay saved.</span>
+    </footer>
+
+  </div>
+
+  <script>
+    const mascotSrc = document.getElementById("mascot-img").src;
+    document.querySelectorAll(".mascot-mini").forEach((el) => { el.src = mascotSrc; });
+
+    let bossMode = false;
+    function toggleBossPreview() {
+      bossMode = !bossMode;
+      const btn = document.getElementById("boss-btn");
+      btn.textContent = bossMode ? "Boss Mode: ON" : "Preview Boss Mode";
+      btn.className = bossMode ? "btn btn-primary" : "btn";
+      document.getElementById("mock-tag").textContent = bossMode ? "Break Time" : "Code Prawn Dispatch";
+      document.getElementById("mock-headline").textContent = bossMode
+        ? "Time to stand up and move."
+        : "Your spine has assumed the geometry of a croissant. Stand up.";
+      document.getElementById("mock-accept").textContent = bossMode ? "Take Break" : "Unfold & Pay Tax";
+      document.getElementById("mock-snooze").textContent = bossMode ? "Snooze 10m" : "Bribe 10m";
+      document.getElementById("mock-skip").textContent = bossMode ? "Skip" : "Stay Prawn";
+      document.getElementById("mock-rank-low").textContent = bossMode ? "Ready to Begin" : "Sentient Croissant";
+      document.getElementById("mock-rank-high").textContent = bossMode ? "Goal Complete" : "Apex Demigod";
+    }
+  </script>
+</body>
+</html>
