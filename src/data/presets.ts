@@ -64,23 +64,23 @@ export const DIFFICULTY_TIERS: DifficultyMeta[] = [
   {
     id: "light",
     name: "Light",
-    cheekyTagline: "Barely Sweating",
+    cheekyTagline: "Delicate Cocktail Shrimp",
     politeTagline: "Desk Starter",
-    summary: "~30–45s per break · Gentle, low-sweat habit builder",
+    summary: "~30–45s per break · Gentle, low-sweat crustacean rehab",
   },
   {
     id: "medium",
     name: "Medium",
-    cheekyTagline: "Respectable Human",
+    cheekyTagline: "Functional Vertebrate",
     politeTagline: "Daily Fit",
-    summary: "~1–2m per break · Balanced daily strength & energy",
+    summary: "~1–2m per break · Respectable daily strength & spine tax",
   },
   {
     id: "hard",
     name: "Hard",
-    cheekyTagline: "Desk Olympian",
+    cheekyTagline: "Unhinged Desk Olympian",
     politeTagline: "Athletic",
-    summary: "~2–3m per break · High-volume daily challenge",
+    summary: "~2–3m per break · High-volume dominance over gravity",
   },
 ];
 
@@ -391,7 +391,7 @@ export const PRESET_PACKS: PresetPack[] = [
   {
     id: "balanced",
     name: "Balanced Full-Body",
-    cheekySubtitle: "The Anti-Prawn Special",
+    cheekySubtitle: "The Anti-Prawn Protocol",
     politeSubtitle: "Recommended Default",
     badge: "Default",
     description:
@@ -407,7 +407,7 @@ export const PRESET_PACKS: PresetPack[] = [
   {
     id: "upper_posture",
     name: "Upper Body & Desk Posture",
-    cheekySubtitle: "Undo the Keyboard Hunch",
+    cheekySubtitle: "Evict the Quasimodo",
     politeSubtitle: "Posture & Upper Push",
     badge: "Anti-Hunch",
     description:
@@ -426,7 +426,7 @@ export const PRESET_PACKS: PresetPack[] = [
   {
     id: "core_spine",
     name: "Core & Spine Stability",
-    cheekySubtitle: "Abs Over Emails",
+    cheekySubtitle: "Six-Pack Under a Button-Down",
     politeSubtitle: "Back-Friendly Core",
     badge: "Spine Care",
     description:
@@ -442,7 +442,7 @@ export const PRESET_PACKS: PresetPack[] = [
   {
     id: "lower_circulation",
     name: "Lower Body & Circulation",
-    cheekySubtitle: "Remember You Have Legs",
+    cheekySubtitle: "Proof of Leg Ownership",
     politeSubtitle: "Standing Leg Flow",
     badge: "No Floor",
     description:
@@ -461,7 +461,7 @@ export const PRESET_PACKS: PresetPack[] = [
   {
     id: "office_mobility",
     name: "Office / No-Floor Mobility",
-    cheekySubtitle: "Zero Floor, Zero Judgment",
+    cheekySubtitle: "Zero Floor, Plausible Deniability",
     politeSubtitle: "Low-Sweat Office",
     badge: "Low-Sweat",
     description:
@@ -489,20 +489,47 @@ export const WEEKLY_SPLIT = [
   { day: "Sun", packId: "office_mobility" },
 ];
 
+export const ABSURD_NEWS_TICKER = [
+  "BREAKING: Local L4 vertebra files paperwork for legal emancipation.",
+  "MEMO FROM YOUR KNEES: Remember us? We used to walk places.",
+  "URGENT: Scans indicate you are currently 73% cocktail prawn by volume.",
+  "HR BULLETIN: Folding into a cashew is not a leadership competency.",
+  "SCIENCE FACT: Doing 20 squats deeply confuses your ergonomic swivel chair.",
+  "ALERT: Your chin has crossed into a different postal code than your torso.",
+  "REPORT: Local chiropractor just upgraded his yacht after seeing your posture.",
+  "NOTICE: Gravity has held an undefeated streak against your shoulders since 9 AM.",
+  "PSA: Your skeleton is trapped in a chair-shaped prison. Negotiate its release.",
+  "UPDATE: Marine biologists have officially classified your desk posture as 'benthic'.",
+];
+
 export const CHEEKY_REMINDERS = [
-  "Shrimp posture detected. Time to unfold!",
-  "Your spine just filed an HR complaint.",
-  "The chair has had custody of you long enough.",
-  "Pay the Spine Tax — your lower back is begging.",
-  "Mandatory human maintenance required.",
-  "Warning: You are morphing into a decorative prawn.",
-  "Uncurl that question-mark spine, legend.",
+  "CODE PRAWN: Uncurl immediately or we notify your chiropractor.",
+  "Your spine has assumed the geometry of a butter croissant. Stand up.",
+  "HR summoned you for unlawful impersonation of a shrimp.",
+  "The Ergonomic Police have surrounded your swivel chair.",
+  "Your hip flexors just left a scathing 1-star Yelp review.",
+  "Step away from the glowing rectangle, boneless one.",
+  "Spine Tax overdue! Pay in reps before your neck becomes purely decorative.",
+  "WARNING: Prolonged desk gremlinry may trigger spontaneous shell growth.",
+  "Your chair has filed a restraining order. Please vacate.",
+  "Mandatory bipedalism audit! Prove you still own two functioning legs.",
 ];
 
 export const POLITE_REMINDERS = [
   "Time to stand up and move.",
   "Quick posture & movement break.",
   "Step away from the keyboard for a minute.",
+];
+
+export const CHEEKY_LOG_REACTIONS = [
+  "Gravity is visibly sweating right now.",
+  "Your chiropractor just cancelled his boat order.",
+  "Your swivel chair is trembling in fear.",
+  "Exoskeleton shedding at 400% efficiency.",
+  "Local vertebrae are throwing a tiny parade.",
+  "Marine biologists are baffled by your sudden verticality.",
+  "The desk gremlin inside you just lost 25 HP.",
+  "Spine Tax receipt issued. Keep it up, vertebrate.",
 ];
 
 export function getPostureRank(pct: number, cheeky: boolean): string {
@@ -513,11 +540,68 @@ export function getPostureRank(pct: number, cheeky: boolean): string {
     if (pct > 0) return "Getting Started";
     return "Ready to Begin";
   }
-  if (pct >= 100) return "Apex Upright Legend";
-  if (pct >= 70) return "Spine Tax Collector";
-  if (pct >= 35) return "Moderately Upright Human";
-  if (pct > 0) return "Cautiously Uncurling";
-  return "Certified Desk Prawn";
+  if (pct >= 100) return "Apex Upright Demigod (HR Is Concerned)";
+  if (pct >= 80) return "Vertical Corporate Anomaly";
+  if (pct >= 60) return "Senior Spine Tax Auditor";
+  if (pct >= 40) return "Legally Distinct From A Prawn";
+  if (pct >= 20) return "Semi-Bipedal Keyboard Gremlin";
+  if (pct > 0) return "Suspiciously Curved Intern";
+  return "Sentient Croissant (Level 0)";
+}
+
+export interface SpineDiagnostics {
+  curvatureDeg: number;
+  geometryLabel: string;
+  prawnRiskPct: number;
+  chiroYachtFundUsd: number;
+  stampText: string;
+  stampTone: "danger" | "warning" | "success";
+}
+
+export function getSpineDiagnostics(pct: number): SpineDiagnostics {
+  const clamped = Math.max(0, Math.min(100, pct));
+  const curvatureDeg = Math.round(94 * (1 - clamped / 100));
+  const prawnRiskPct = Math.max(1, Math.round(99 - clamped * 0.98));
+  const chiroYachtFundUsd = Math.round((4800 * (100 - clamped)) / 100);
+
+  if (clamped >= 100) {
+    return {
+      curvatureDeg: 0,
+      geometryLabel: "Absolute Pipe (|)",
+      prawnRiskPct: 0,
+      chiroYachtFundUsd: 0,
+      stampText: "CERTIFIED VERTEBRATE",
+      stampTone: "success",
+    };
+  }
+  if (clamped >= 60) {
+    return {
+      curvatureDeg,
+      geometryLabel: "Italic I (I)",
+      prawnRiskPct,
+      chiroYachtFundUsd,
+      stampText: "UNSHRIMPING",
+      stampTone: "success",
+    };
+  }
+  if (clamped >= 25) {
+    return {
+      curvatureDeg,
+      geometryLabel: "Semicolon (;)",
+      prawnRiskPct,
+      chiroYachtFundUsd,
+      stampText: "MILDLY CURVED",
+      stampTone: "warning",
+    };
+  }
+  return {
+    curvatureDeg,
+    geometryLabel: "Question Mark (?)",
+    prawnRiskPct,
+    chiroYachtFundUsd,
+    stampText: "CRITICAL PRAWN",
+    stampTone: "danger",
+  };
 }
 
 export function buildExerciseFromLib(

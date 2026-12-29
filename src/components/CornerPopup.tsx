@@ -5,10 +5,12 @@ import {
   Info,
   Play,
   RotateCcw,
+  Siren,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  CHEEKY_LOG_REACTIONS,
   CHEEKY_REMINDERS,
   COLOR_SWATCH,
   POLITE_REMINDERS,
@@ -16,6 +18,7 @@ import {
   formatMMSS,
   formatUnitLabel,
   getExerciseVideoUrl,
+  getPostureRank,
 } from "../data/presets";
 import { playChime } from "../lib/audio";
 import { api, openExternalUrl } from "../lib/tauriApi";
@@ -35,6 +38,7 @@ export function CornerPopup({ snapshot }: Props) {
   const [sessionLogs, setSessionLogs] = useState<
     Array<{ id: string; label: string }>
   >([]);
+  const [lastReaction, setLastReaction] = useState<string | null>(null);
 
   // Timed hold countdown state
   const [holdRunning, setHoldRunning] = useState(false);
@@ -87,7 +91,6 @@ export function CornerPopup({ snapshot }: Props) {
     );
   }, [snapshot.exercises, selectedId, suggestedExercise]);
 
-  // Reset session logs & pick suggested exercise when transitioning into reminding or breaking
   const prevModeRef = useRef(snapshot.mode);
   useEffect(() => {
     const prev = prevModeRef.current;
@@ -96,24 +99,27 @@ export function CornerPopup({ snapshot }: Props) {
       setSelectedId(snapshot.suggestedExerciseId);
       setShowCues(false);
       setHoldRunning(false);
+      setLastReaction(null);
     }
     if (snapshot.mode === "breaking" && prev !== "breaking") {
       setSessionLogs([]);
       setShowCues(false);
       setHoldRunning(false);
+      setLastReaction(null);
       if (snapshot.suggestedExerciseId) {
         setSelectedId(snapshot.suggestedExerciseId);
       }
     }
   }, [snapshot.mode, snapshot.suggestedExerciseId]);
 
-  // Update default log amount & hold timer whenever selected exercise changes
   useEffect(() => {
     if (!activeExercise) return;
     const done = doneByExercise.get(activeExercise.id) ?? 0;
     const left = Math.max(0, activeExercise.dailyGoal - done);
     const defaultAmt =
-      left > 0 ? Math.min(activeExercise.perBreak, left) : activeExercise.perBreak;
+      left > 0
+        ? Math.min(activeExercise.perBreak, left)
+        : activeExercise.perBreak;
     setAmountInput(defaultAmt);
     setHoldRunning(false);
     if (activeExercise.unit === "sec") {
@@ -122,7 +128,6 @@ export function CornerPopup({ snapshot }: Props) {
     }
   }, [activeExercise?.id]);
 
-  // Hold countdown interval
   useEffect(() => {
     if (!holdRunning) return;
     const timer = window.setInterval(() => {
@@ -138,7 +143,6 @@ export function CornerPopup({ snapshot }: Props) {
     return () => window.clearInterval(timer);
   }, [holdRunning, snapshot.settings.soundEnabled]);
 
-  // Auto-resize native corner window to hug card content smoothly
   useEffect(() => {
     const el = wrapperRef.current;
     if (!el) return;
@@ -159,7 +163,14 @@ export function CornerPopup({ snapshot }: Props) {
       cancelAnimationFrame(frame);
       ro.disconnect();
     };
-  }, [snapshot.mode, showCues, activeExercise?.id, sessionLogs.length, snapshot.exercises.length]);
+  }, [
+    snapshot.mode,
+    showCues,
+    activeExercise?.id,
+    sessionLogs.length,
+    snapshot.exercises.length,
+    lastReaction,
+  ]);
 
   const cheeky = snapshot.settings.cheekyMode;
   const headlines = cheeky ? CHEEKY_REMINDERS : POLITE_REMINDERS;
@@ -188,6 +199,10 @@ export function CornerPopup({ snapshot }: Props) {
         label: `${formatUnitLabel(amt, activeExercise.unit)} ${activeExercise.name}`,
       },
     ]);
+    if (cheeky) {
+      const idx = (sessionLogs.length + snapshot.roastSeed) % CHEEKY_LOG_REACTIONS.length;
+      setLastReaction(CHEEKY_LOG_REACTIONS[idx]);
+    }
   };
 
   const handleToggleHold = () => {
@@ -232,46 +247,54 @@ export function CornerPopup({ snapshot }: Props) {
             <div className="flex items-center gap-2 min-w-0">
               <img
                 src="/unshrimp-icon.png"
-                alt="Unshrimp"
-                className="w-6 h-6 rounded-md shrink-0"
+                alt="Unshrimp office shrimp"
+                className="w-8 h-8 rounded-lg shadow-sm shrink-0"
               />
-              <span className="w-2 h-2 rounded-full bg-[var(--brand)] animate-gentle-pulse shrink-0" />
-              <span className="text-xs font-bold uppercase tracking-wide text-[var(--brand)] truncate">
-                {cheeky ? "Unshrimp Alert" : "Break Time"}
-              </span>
-              {sug && (
-                <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg-muted)] shrink-0">
-                  {sug.muscleGroup}
-                </span>
-              )}
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  {cheeky && (
+                    <Siren className="w-3.5 h-3.5 text-[var(--brand)] animate-gentle-pulse shrink-0" />
+                  )}
+                  <span className="text-xs font-extrabold uppercase tracking-wide text-[var(--brand)] truncate">
+                    {cheeky ? "Code Prawn Dispatch" : "Break Time"}
+                  </span>
+                </div>
+                {sug && (
+                  <span className="text-[11px] text-[var(--fg-muted)]">
+                    {cheeky
+                      ? `Target: ${sug.muscleGroup} · Dept. of Ergonomics`
+                      : `Target: ${sug.muscleGroup}`}
+                  </span>
+                )}
+              </div>
             </div>
             <button
               onClick={() => void api.skipBreak()}
-              title="Skip this break"
+              title={cheeky ? "Embrace the prawn" : "Skip this break"}
               className="p-1 rounded-lg text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--surface-muted)] cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          {/* Cheeky headline & suggested exercise */}
+          {/* Absurd / Polite Headline & Suggested Exercise */}
           <div className="space-y-1">
-            <div className="text-sm font-bold leading-snug">
+            <div className="text-sm font-extrabold leading-snug">
               {reminderHeadline}
             </div>
             {sug ? (
               <div className="text-xs text-[var(--fg-muted)]">
-                Suggested:{" "}
+                {cheeky ? "Required Spine Tax: " : "Suggested: "}
                 <strong className="text-[var(--fg)]">
                   {formatUnitLabel(sugAmt, sug.unit)} {sug.name}
                 </strong>{" "}
                 {sugLeft > 0
                   ? `(${formatAmount(sugDone, sug.unit)}/${formatAmount(sug.dailyGoal, sug.unit)} today)`
-                  : "(Daily goal complete — bonus set!)"}
+                  : "(Quota crushed — bonus reps for intimidation!)"}
               </div>
             ) : (
               <div className="text-xs text-[var(--fg-muted)]">
-                Stand up, shake out your arms, and give your eyes 20 seconds off-screen.
+                Stand up, unfold your spine, and remember what the ceiling looks like.
               </div>
             )}
           </div>
@@ -280,16 +303,16 @@ export function CornerPopup({ snapshot }: Props) {
           <div className="flex items-center gap-2 pt-0.5">
             <button
               onClick={() => void api.acceptBreak()}
-              className="flex-1 px-3 py-2 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-semibold transition-colors cursor-pointer"
+              className="flex-1 px-3 py-2 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
             >
-              {cheeky ? "Unfold & Move" : "Take Break"}
+              {cheeky ? "Unfold & Pay Tax" : "Take Break"}
             </button>
             <button
               onClick={() => void api.snoozeBreak()}
-              className="px-3 py-2 rounded-xl bg-[var(--surface-muted)] hover:opacity-85 border border-[var(--border)] text-xs font-medium cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-2 rounded-xl bg-[var(--surface-muted)] hover:opacity-85 border border-[var(--border)] text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
               {cheeky
-                ? `Snooze ${snapshot.settings.snoozeMin}m`
+                ? `Bribe ${snapshot.settings.snoozeMin}m`
                 : `Snooze ${snapshot.settings.snoozeMin}m`}
             </button>
             <button
@@ -316,29 +339,29 @@ export function CornerPopup({ snapshot }: Props) {
     <div ref={wrapperRef} className="p-2.5 w-full select-none">
       <div className="animate-pop-in rounded-2xl bg-[var(--surface)] border border-[var(--border)] shadow-2xl p-4 space-y-3">
         {/* Top Bar */}
-        <div className="flex items-center justify-between border-b border-[var(--border)] pb-2.5">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[var(--success)] animate-gentle-pulse" />
-            <span className="text-xs font-bold">
-              {cheeky ? "Unshrimping in Progress" : "Break Active"}
+        <div className="flex items-center justify-between border-b border-[var(--border)] pb-2.5 gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-[var(--success)] animate-gentle-pulse shrink-0" />
+            <span className="text-xs font-extrabold truncate">
+              {cheeky ? "Operation: Becoming Vertical" : "Break Active"}
             </span>
-            <span className="text-xs font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-[var(--surface-muted)] text-[var(--fg-muted)] flex items-center gap-1">
+            <span className="text-xs font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-[var(--surface-muted)] text-[var(--fg-muted)] flex items-center gap-1 shrink-0">
               <Clock className="w-3 h-3" />
               {formatMMSS(snapshot.breakElapsedSeconds)}
             </span>
           </div>
           <button
             onClick={() => void api.finishBreak()}
-            className="px-3 py-1 rounded-lg bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-semibold cursor-pointer transition-colors"
+            className="px-2.5 py-1 rounded-lg bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-bold cursor-pointer transition-colors shrink-0"
           >
-            {cheeky ? "Back to Desk" : "Done"}
+            {cheeky ? "Back to Salt Mines" : "Done"}
           </button>
         </div>
 
         {/* Activity Selector Chips */}
         <div className="space-y-1.5">
           <div className="text-xs text-[var(--fg-muted)] font-medium">
-            Pick an activity to log
+            {cheeky ? "Choose your anti-prawn weapon" : "Pick an activity to log"}
           </div>
           <div className="flex flex-wrap gap-1.5">
             {snapshot.exercises.map((item) => {
@@ -348,7 +371,7 @@ export function CornerPopup({ snapshot }: Props) {
                 <button
                   key={item.id}
                   onClick={() => setSelectedId(item.id)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
                     selected
                       ? "bg-[var(--brand)] text-white border-[var(--brand)]"
                       : "bg-[var(--surface-muted)] text-[var(--fg)] border-[var(--border)] hover:border-[var(--brand)]"
@@ -376,7 +399,9 @@ export function CornerPopup({ snapshot }: Props) {
                 <div className="text-xs text-[var(--fg-muted)] mt-0.5">
                   {exLeft > 0
                     ? `${formatUnitLabel(exLeft, ex.unit)} remaining today`
-                    : "Daily target crushed!"}
+                    : cheeky
+                      ? "Quota annihilated. Pure bonus glory."
+                      : "Daily target reached!"}
                 </div>
               </div>
               <span className="text-xs font-mono tabular-nums px-2 py-0.5 rounded-md bg-[var(--surface)] border border-[var(--border)] shrink-0">
@@ -388,14 +413,14 @@ export function CornerPopup({ snapshot }: Props) {
             <div className="flex items-center justify-between gap-2">
               <button
                 onClick={() => setShowCues((v) => !v)}
-                className="text-xs text-[var(--brand)] hover:underline flex items-center gap-1 cursor-pointer font-medium"
+                className="text-xs text-[var(--brand)] hover:underline flex items-center gap-1 cursor-pointer font-semibold"
               >
                 <Info className="w-3.5 h-3.5" />
                 <span>{showCues ? "Hide form cues" : "Form cues"}</span>
               </button>
               <button
                 onClick={() => void openExternalUrl(getExerciseVideoUrl(ex))}
-                className="text-xs text-[var(--brand)] hover:underline flex items-center gap-1 cursor-pointer font-medium"
+                className="text-xs text-[var(--brand)] hover:underline flex items-center gap-1 cursor-pointer font-semibold"
               >
                 <Play className="w-3 h-3 fill-current" />
                 <span>YouTube Guide</span>
@@ -419,12 +444,12 @@ export function CornerPopup({ snapshot }: Props) {
               </div>
             )}
 
-            {/* Built-in Hold Timer for Timed Exercises (Bridge, Plank, Wall Sit, Stretch) */}
+            {/* Built-in Hold Timer for Timed Exercises */}
             {ex.unit === "sec" && (
               <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] p-2.5 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-[var(--fg-muted)]">
-                    Hold Countdown
+                    {cheeky ? "Suffer Countdown" : "Hold Countdown"}
                   </span>
                   <span className="text-base font-mono font-bold tabular-nums text-[var(--brand)]">
                     {holdRemaining}s
@@ -439,12 +464,12 @@ export function CornerPopup({ snapshot }: Props) {
                 <div className="flex items-center gap-2">
                   <button
                     onClick={handleToggleHold}
-                    className="flex-1 py-1.5 rounded-lg bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-semibold cursor-pointer"
+                    className="flex-1 py-1.5 rounded-lg bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-bold cursor-pointer"
                   >
                     {holdRunning
                       ? "Pause Timer"
                       : holdRemaining === 0
-                        ? "Done! Restart"
+                        ? "Survived! Restart"
                         : `Start ${holdRemaining}s Timer`}
                   </button>
                   <button
@@ -494,12 +519,18 @@ export function CornerPopup({ snapshot }: Props) {
               </div>
               <button
                 onClick={() => void handleLog()}
-                className="flex-1 py-1.5 px-3 rounded-lg bg-[var(--success)] hover:opacity-90 text-white text-xs font-semibold cursor-pointer flex items-center justify-center gap-1"
+                className="flex-1 py-1.5 px-3 rounded-lg bg-[var(--success)] hover:opacity-90 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1"
               >
                 <Check className="w-3.5 h-3.5" />
-                <span>Log Set</span>
+                <span>{cheeky ? "Feed the Spine" : "Log Set"}</span>
               </button>
             </div>
+
+            {lastReaction && cheeky && (
+              <div className="text-[11px] font-semibold text-[var(--success)] text-center">
+                {lastReaction}
+              </div>
+            )}
           </div>
         )}
 
@@ -507,13 +538,13 @@ export function CornerPopup({ snapshot }: Props) {
         {sessionLogs.length > 0 && (
           <div className="space-y-1">
             <div className="text-xs text-[var(--fg-muted)]">
-              Logged this break:
+              {cheeky ? "Evidence of movement:" : "Logged this break:"}
             </div>
             <div className="flex flex-wrap gap-1.5">
               {sessionLogs.map((item) => (
                 <span
                   key={item.id}
-                  className="px-2 py-0.5 rounded-full bg-[var(--surface-muted)] border border-[var(--border)] text-xs font-medium"
+                  className="px-2 py-0.5 rounded-full bg-[var(--surface-muted)] border border-[var(--border)] text-xs font-semibold"
                 >
                   ✓ {item.label}
                 </span>
@@ -524,9 +555,15 @@ export function CornerPopup({ snapshot }: Props) {
 
         {/* Compact Daily Goal Bars */}
         <div className="pt-2 border-t border-[var(--border)] space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-[var(--fg-muted)]">Today's Spine Tax</span>
-            <span className="font-bold tabular-nums">{snapshot.overallPct}%</span>
+          <div className="flex items-center justify-between text-xs gap-2">
+            <span className="text-[var(--fg-muted)] truncate">
+              {cheeky
+                ? getPostureRank(snapshot.overallPct, true)
+                : "Today's Goals"}
+            </span>
+            <span className="font-bold tabular-nums shrink-0">
+              {snapshot.overallPct}%
+            </span>
           </div>
           <div className="space-y-1.5">
             {snapshot.exercises.map((item) => {

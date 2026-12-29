@@ -1,7 +1,7 @@
 {
   "name": "unshrimp",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Unshrimp — Cross-platform background break reminder & micro-workout tracker that fights desk-shrimp posture.",
   "type": "module",
   "scripts": {

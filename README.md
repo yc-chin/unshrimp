@@ -26,7 +26,7 @@ Scroll down to the **Assets** section on that page and pick the file for your sy
 
 ### 🪟 Windows Installation (1 Minute)
 
-1. Download **`Unshrimp_0.1.0_x64-setup.exe`** from the [Releases page](https://github.com/yc-chin/unshrimp/releases/latest).
+1. Download **`Unshrimp_*_x64-setup.exe`** from the [Releases page](https://github.com/yc-chin/unshrimp/releases/latest).
 2. Double-click the downloaded `.exe` file.
 3. **If you see a blue popup saying *"Windows protected your PC"*:**
    - This is normal for free open-source apps that don't pay for a commercial Windows code-signing certificate.
@@ -38,7 +38,7 @@ Scroll down to the **Assets** section on that page and pick the file for your sy
 
 ### 🍎 Mac Installation (1 Minute)
 
-1. Download **`Unshrimp_0.1.0_aarch64.dmg`** *(for M1/M2/M3/M4 Macs)* or **`Unshrimp_0.1.0_x64.dmg`** *(for older Intel Macs)* from the [Releases page](https://github.com/yc-chin/unshrimp/releases/latest).
+1. Download **`Unshrimp_*_aarch64.dmg`** *(for M1/M2/M3/M4 Macs)* or **`Unshrimp_*_x64.dmg`** *(for older Intel Macs)* from the [Releases page](https://github.com/yc-chin/unshrimp/releases/latest).
    - *Not sure which Mac you have?* Click the **Apple menu ()** in the top-left → **About This Mac**. If **Chip** says Apple M1/M2/M3/M4, choose `aarch64.dmg`. If **Processor** says Intel, choose `x64.dmg`.
 2. Double-click the `.dmg` file and **drag Unshrimp into your Applications folder**.
 3. Open **Unshrimp** from **Applications**.

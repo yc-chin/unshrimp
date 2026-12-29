@@ -133,6 +133,17 @@ impl Default for ActivePreset {
     }
 }
 
+/// Persisted timer state so closing and reopening Unshrimp resumes your countdown instead of resetting.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedTimer {
+    pub mode: TimerMode,
+    pub seconds_remaining: u32,
+    pub target_epoch_secs: Option<i64>,
+    pub saved_date: String,
+    pub saved_at_epoch_secs: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersistedState {
@@ -140,6 +151,8 @@ pub struct PersistedState {
     pub active_preset: ActivePreset,
     pub exercises: Vec<Exercise>,
     pub history: HashMap<String, DayRecord>,
+    #[serde(default)]
+    pub timer: Option<PersistedTimer>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

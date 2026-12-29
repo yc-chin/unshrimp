@@ -5,7 +5,7 @@ mod presets;
 use chrono::{Datelike, Duration, Local};
 use models::{
     ActivePreset, ActivityLog, DayRecord, DaySummary, Difficulty, Exercise, PersistedState,
-    RuntimeSnapshot, Settings, TimerMode,
+    PersistedTimer, RuntimeSnapshot, Settings, TimerMode,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -18,6 +18,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 const TRAY_ID: &str = "unshrimp-tray";
+const TIMER_PERSIST_INTERVAL_SECS: u32 = 5;
 
 struct AppCore {
     persisted: PersistedState,
@@ -27,6 +28,7 @@ struct AppCore {
     roast_seed: u32,
     idle_seconds: u64,
     idle_reset_triggered: bool,
+    ticks_since_persist: u32,
     storage_path: PathBuf,
 }
 
@@ -34,12 +36,21 @@ struct SharedState(Mutex<AppCore>);
 
 struct TrayHandles {
     status_item: MenuItem<Wry>,
-    pause_item: MenuItem<Wry>,
+    take_break_item: MenuItem<Wry>,
     snooze_item: MenuItem<Wry>,
+    pause_item: MenuItem<Wry>,
+    reset_item: MenuItem<Wry>,
+    open_item: MenuItem<Wry>,
+    test_popup_item: MenuItem<Wry>,
+    quit_item: MenuItem<Wry>,
 }
 
 fn today_key() -> String {
     Local::now().format("%Y-%m-%d").to_string()
+}
+
+fn now_epoch_secs() -> i64 {
+    Local::now().timestamp()
 }
 
 fn read_system_idle_seconds() -> u64 {
@@ -61,6 +72,67 @@ fn format_short_duration(total_sec: u32) -> String {
         format!("{}m", mins)
     } else {
         format!("{}s", total_sec)
+    }
+}
+
+fn build_persisted_timer(
+    mode: &TimerMode,
+    seconds_remaining: u32,
+    today: &str,
+    now_secs: i64,
+) -> PersistedTimer {
+    let target_epoch_secs = match mode {
+        TimerMode::Working | TimerMode::Snoozed => Some(now_secs + seconds_remaining as i64),
+        _ => None,
+    };
+    PersistedTimer {
+        mode: mode.clone(),
+        seconds_remaining,
+        target_epoch_secs,
+        saved_date: today.to_string(),
+        saved_at_epoch_secs: now_secs,
+    }
+}
+
+/// Restores timer state across app restarts while avoiding ambush popups after overnight/long absences.
+fn restore_timer(
+    saved: Option<&PersistedTimer>,
+    work_interval_min: u32,
+    today: &str,
+    now_secs: i64,
+) -> (TimerMode, u32) {
+    let fresh_secs = work_interval_min.max(1) * 60;
+    let Some(t) = saved else {
+        return (TimerMode::Working, fresh_secs);
+    };
+
+    // New calendar day: start fresh
+    if t.saved_date != today {
+        return (TimerMode::Working, fresh_secs);
+    }
+
+    let elapsed = (now_secs - t.saved_at_epoch_secs).max(0) as u64;
+    // Closed for an entire work interval or longer: treat as a real break & start fresh
+    if elapsed >= fresh_secs as u64 {
+        return (TimerMode::Working, fresh_secs);
+    }
+
+    match t.mode {
+        TimerMode::Paused => (TimerMode::Paused, t.seconds_remaining.max(1)),
+        TimerMode::Working | TimerMode::Snoozed => {
+            let remaining = match t.target_epoch_secs {
+                Some(target) => target - now_secs,
+                None => t.seconds_remaining as i64 - elapsed as i64,
+            };
+            if remaining > 0 {
+                (t.mode.clone(), remaining as u32)
+            } else {
+                // Expired while briefly closed: give a 5-second grace period before popping up
+                (t.mode.clone(), 5)
+            }
+        }
+        TimerMode::Reminding => (TimerMode::Working, 5),
+        TimerMode::Breaking => (TimerMode::Working, fresh_secs),
     }
 }
 
@@ -91,6 +163,7 @@ fn load_persisted(path: &Path) -> PersistedState {
         active_preset,
         exercises,
         history,
+        timer: None,
     }
 }
 
@@ -144,6 +217,19 @@ fn pick_suggested_exercise(exercises: &[Exercise], record: &DayRecord) -> Option
 }
 
 impl AppCore {
+    fn persist_now(&mut self) {
+        let today = today_key();
+        let now = now_epoch_secs();
+        self.persisted.timer = Some(build_persisted_timer(
+            &self.mode,
+            self.seconds_remaining,
+            &today,
+            now,
+        ));
+        self.ticks_since_persist = 0;
+        save_persisted(&self.storage_path, &self.persisted);
+    }
+
     fn ensure_today_and_rotation(&mut self) -> bool {
         let today = today_key();
         let mut changed = false;
@@ -172,7 +258,7 @@ impl AppCore {
         }
 
         if changed {
-            save_persisted(&self.storage_path, &self.persisted);
+            self.persist_now();
         }
         changed
     }
@@ -193,7 +279,6 @@ impl AppCore {
         let overall_pct = compute_overall_pct(&self.persisted.exercises, &today_rec);
         let suggested_exercise_id = pick_suggested_exercise(&self.persisted.exercises, &today_rec);
 
-        // Last 7 days summary
         let now_date = Local::now().date_naive();
         let mut recent_days = Vec::with_capacity(7);
         for offset in (0..7).rev() {
@@ -219,7 +304,6 @@ impl AppCore {
             });
         }
 
-        // Current consecutive streak (days with at least 1 logged exercise or break)
         let mut streak_days: u32 = 0;
         let mut cursor = now_date;
         let today_active = !today_rec.logs.is_empty() || today_rec.breaks_taken > 0;
@@ -264,37 +348,83 @@ impl AppCore {
 }
 
 fn update_tray_ui(app: &AppHandle, snap: &RuntimeSnapshot) {
-    let status_text = match snap.mode {
-        TimerMode::Working => format!(
-            "Next unshrimp: {} · {}% today",
-            format_mmss(snap.seconds_remaining),
-            snap.overall_pct
-        ),
-        TimerMode::Snoozed => format!(
-            "Snoozed: {} · {}% today",
-            format_mmss(snap.seconds_remaining),
-            snap.overall_pct
-        ),
-        TimerMode::Paused => format!("Paused · {}% today", snap.overall_pct),
-        TimerMode::Reminding => "Break time! Check corner popup".to_string(),
-        TimerMode::Breaking => format!(
-            "On break ({}) · {}% today",
-            format_mmss(snap.break_elapsed_seconds),
-            snap.overall_pct
-        ),
+    let cheeky = snap.settings.cheeky_mode;
+
+    let status_text = if cheeky {
+        match snap.mode {
+            TimerMode::Working => format!(
+                "Spine Tax due in {} · {}% vertical",
+                format_mmss(snap.seconds_remaining),
+                snap.overall_pct
+            ),
+            TimerMode::Snoozed => format!(
+                "Timer bribed: {} · {}% vertical",
+                format_mmss(snap.seconds_remaining),
+                snap.overall_pct
+            ),
+            TimerMode::Paused => format!("Time frozen · {}% vertical", snap.overall_pct),
+            TimerMode::Reminding => "CODE PRAWN! Check corner popup".to_string(),
+            TimerMode::Breaking => format!(
+                "Uncurling ({}) · {}% vertical",
+                format_mmss(snap.break_elapsed_seconds),
+                snap.overall_pct
+            ),
+        }
+    } else {
+        match snap.mode {
+            TimerMode::Working => format!(
+                "Next break: {} · {}% today",
+                format_mmss(snap.seconds_remaining),
+                snap.overall_pct
+            ),
+            TimerMode::Snoozed => format!(
+                "Snoozed: {} · {}% today",
+                format_mmss(snap.seconds_remaining),
+                snap.overall_pct
+            ),
+            TimerMode::Paused => format!("Paused · {}% today", snap.overall_pct),
+            TimerMode::Reminding => "Break time! Check corner popup".to_string(),
+            TimerMode::Breaking => format!(
+                "On break ({}) · {}% today",
+                format_mmss(snap.break_elapsed_seconds),
+                snap.overall_pct
+            ),
+        }
     };
 
     if let Some(handles) = app.try_state::<TrayHandles>() {
         let _ = handles.status_item.set_text(&status_text);
-        let pause_label = if snap.mode == TimerMode::Paused {
-            "Resume Timer"
+        if cheeky {
+            let _ = handles
+                .take_break_item
+                .set_text("Emergency Unfold (Take Break)");
+            let _ = handles
+                .snooze_item
+                .set_text(format!("Bribe Timer ({}m Snooze)", snap.settings.snooze_min));
+            let _ = handles.pause_item.set_text(if snap.mode == TimerMode::Paused {
+                "Unfreeze Time (Resume)"
+            } else {
+                "Freeze Time (Pause)"
+            });
+            let _ = handles.reset_item.set_text("Reset Prawn Clock");
+            let _ = handles.open_item.set_text("Open Spine HQ");
+            let _ = handles.test_popup_item.set_text("Summon Shrimp Alert");
+            let _ = handles.quit_item.set_text("Abandon Spine (Quit)");
         } else {
-            "Pause Timer"
-        };
-        let _ = handles.pause_item.set_text(pause_label);
-        let _ = handles
-            .snooze_item
-            .set_text(format!("Snooze {}m", snap.settings.snooze_min));
+            let _ = handles.take_break_item.set_text("Take Break Now");
+            let _ = handles
+                .snooze_item
+                .set_text(format!("Snooze {}m", snap.settings.snooze_min));
+            let _ = handles.pause_item.set_text(if snap.mode == TimerMode::Paused {
+                "Resume Timer"
+            } else {
+                "Pause Timer"
+            });
+            let _ = handles.reset_item.set_text("Reset Work Timer");
+            let _ = handles.open_item.set_text("Open Dashboard");
+            let _ = handles.test_popup_item.set_text("Test Corner Popup");
+            let _ = handles.quit_item.set_text("Quit Unshrimp");
+        }
     }
 
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
@@ -311,7 +441,7 @@ fn update_tray_ui(app: &AppHandle, snap: &RuntimeSnapshot) {
                 ),
                 TimerMode::Snoozed => format!("zz {}", format_short_duration(snap.seconds_remaining)),
                 TimerMode::Paused => "Paused".to_string(),
-                TimerMode::Reminding => "Move!".to_string(),
+                TimerMode::Reminding => if cheeky { "UNFOLD!" } else { "Move!" }.to_string(),
                 TimerMode::Breaking => format!("Break {}", format_mmss(snap.break_elapsed_seconds)),
             };
             let _ = tray.set_title(Some(&short));
@@ -332,12 +462,21 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+fn persist_before_exit(app: &AppHandle) {
+    if let Some(state) = app.try_state::<SharedState>() {
+        if let Ok(mut core) = state.0.lock() {
+            core.persist_now();
+        }
+    }
+}
+
 fn trigger_reminder_internal(app: &AppHandle) -> RuntimeSnapshot {
     let (snap, corner, play_sound) = {
         let state = app.state::<SharedState>();
         let mut core = state.0.lock().unwrap();
         core.mode = TimerMode::Reminding;
         core.roast_seed = core.roast_seed.wrapping_add(1);
+        core.persist_now();
         let corner = core.persisted.settings.popup_corner.clone();
         let play_sound = core.persisted.settings.sound_enabled;
         let snap = core.snapshot(app);
@@ -357,6 +496,7 @@ fn start_break_internal(app: &AppHandle) -> RuntimeSnapshot {
         let mut core = state.0.lock().unwrap();
         core.mode = TimerMode::Breaking;
         core.break_elapsed_seconds = 0;
+        core.persist_now();
         let corner = core.persisted.settings.popup_corner.clone();
         let snap = core.snapshot(app);
         (snap, corner)
@@ -380,7 +520,7 @@ fn snooze_internal(app: &AppHandle, custom_minutes: Option<u32>) -> RuntimeSnaps
         }
         core.mode = TimerMode::Snoozed;
         core.seconds_remaining = mins * 60;
-        save_persisted(&core.storage_path, &core.persisted);
+        core.persist_now();
         core.snapshot(app)
     };
     popup::hide_popup(app);
@@ -399,7 +539,7 @@ fn skip_internal(app: &AppHandle) -> RuntimeSnapshot {
         }
         core.mode = TimerMode::Working;
         core.seconds_remaining = core.persisted.settings.work_interval_min.max(1) * 60;
-        save_persisted(&core.storage_path, &core.persisted);
+        core.persist_now();
         core.snapshot(app)
     };
     popup::hide_popup(app);
@@ -419,7 +559,7 @@ fn finish_break_internal(app: &AppHandle) -> RuntimeSnapshot {
         core.mode = TimerMode::Working;
         core.break_elapsed_seconds = 0;
         core.seconds_remaining = core.persisted.settings.work_interval_min.max(1) * 60;
-        save_persisted(&core.storage_path, &core.persisted);
+        core.persist_now();
         core.snapshot(app)
     };
     popup::hide_popup(app);
@@ -436,6 +576,7 @@ fn toggle_pause_internal(app: &AppHandle) -> RuntimeSnapshot {
             TimerMode::Working | TimerMode::Snoozed => core.mode = TimerMode::Paused,
             _ => {}
         }
+        core.persist_now();
         core.snapshot(app)
     };
     broadcast_state(app, &snap);
@@ -449,6 +590,7 @@ fn reset_timer_internal(app: &AppHandle) -> RuntimeSnapshot {
         core.mode = TimerMode::Working;
         core.break_elapsed_seconds = 0;
         core.seconds_remaining = core.persisted.settings.work_interval_min.max(1) * 60;
+        core.persist_now();
         core.snapshot(app)
     };
     popup::hide_popup(app);
@@ -539,7 +681,7 @@ fn log_activity(
         if let Some(rec) = core.persisted.history.get_mut(&today) {
             rec.logs.insert(0, entry);
         }
-        save_persisted(&core.storage_path, &core.persisted);
+        core.persist_now();
         core.snapshot(&app)
     };
     broadcast_state(&app, &snap);
@@ -558,7 +700,7 @@ fn delete_log(
         if let Some(rec) = core.persisted.history.get_mut(&today) {
             rec.logs.retain(|l| l.id != log_id);
         }
-        save_persisted(&core.storage_path, &core.persisted);
+        core.persist_now();
         core.snapshot(&app)
     };
     broadcast_state(&app, &snap);
@@ -577,7 +719,7 @@ fn clear_today_logs(app: AppHandle, state: State<'_, SharedState>) -> RuntimeSna
                 ..Default::default()
             },
         );
-        save_persisted(&core.storage_path, &core.persisted);
+        core.persist_now();
         core.snapshot(&app)
     };
     broadcast_state(&app, &snap);
@@ -614,12 +756,11 @@ fn update_settings(
         core.persisted.settings = next.clone();
 
         if next.weekly_rotation && !prev_rotation {
-            // Immediately apply today's rotation pack
             core.persisted.active_preset.last_rotation_date = None;
             core.ensure_today_and_rotation();
         }
 
-        save_persisted(&core.storage_path, &core.persisted);
+        core.persist_now();
         let popup_visible = matches!(core.mode, TimerMode::Reminding | TimerMode::Breaking);
         let snap = core.snapshot(&app);
         (snap, next.popup_corner, popup_visible)
@@ -656,7 +797,7 @@ fn save_exercises(
         } else {
             core.persisted.active_preset.customized = true;
         }
-        save_persisted(&core.storage_path, &core.persisted);
+        core.persist_now();
         core.snapshot(&app)
     };
     broadcast_state(&app, &snap);
@@ -690,7 +831,7 @@ fn apply_preset(
                 last_rotation_date: Some(today_key()),
             };
         }
-        save_persisted(&core.storage_path, &core.persisted);
+        core.persist_now();
         core.snapshot(&app)
     };
     broadcast_state(&app, &snap);
@@ -726,7 +867,7 @@ fn set_autostart(
     let snap = {
         let mut core = state.0.lock().unwrap();
         core.persisted.settings.autostart_initialized = true;
-        save_persisted(&core.storage_path, &core.persisted);
+        core.persist_now();
         core.snapshot(&app)
     };
     broadcast_state(&app, &snap);
@@ -735,6 +876,7 @@ fn set_autostart(
 
 #[tauri::command]
 fn quit_app(app: AppHandle) {
+    persist_before_exit(&app);
     app.exit(0);
 }
 
@@ -766,11 +908,11 @@ fn spawn_background_ticker(app: AppHandle) {
                         core.seconds_remaining =
                             core.persisted.settings.work_interval_min.max(1) * 60;
                         core.idle_reset_triggered = true;
+                        core.persist_now();
                     }
                     if rotated {
                         snapshot_opt = Some(core.snapshot(&app));
                     }
-                    // Skip decrementing while user is away from keyboard
                     if let Some(snap) = snapshot_opt.take() {
                         drop(core);
                         broadcast_state(&app, &snap);
@@ -785,11 +927,16 @@ fn spawn_background_ticker(app: AppHandle) {
                 TimerMode::Working | TimerMode::Snoozed => {
                     if core.seconds_remaining > 1 {
                         core.seconds_remaining -= 1;
+                        core.ticks_since_persist += 1;
+                        if core.ticks_since_persist >= TIMER_PERSIST_INTERVAL_SECS {
+                            core.persist_now();
+                        }
                         snapshot_opt = Some(core.snapshot(&app));
                     } else {
                         core.seconds_remaining = 0;
                         core.mode = TimerMode::Reminding;
                         core.roast_seed = core.roast_seed.wrapping_add(1);
+                        core.persist_now();
                         should_show_reminder = true;
                         reminder_corner = Some(core.persisted.settings.popup_corner.clone());
                         should_chime = core.persisted.settings.sound_enabled;
@@ -825,6 +972,10 @@ fn spawn_background_ticker(app: AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        // Keep a single running instance: re-launching the shortcut focuses the existing app & preserves the live timer!
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
@@ -833,7 +984,6 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
 
-            // Resolve persistent state path in OS app-data directory
             let storage_dir = app
                 .path()
                 .app_data_dir()
@@ -842,7 +992,6 @@ pub fn run() {
             #[allow(unused_mut)]
             let mut persisted = load_persisted(&storage_path);
 
-            // Auto-enable launch-at-login once on first release install
             #[cfg(not(debug_assertions))]
             if !persisted.settings.autostart_initialized {
                 let _ = app.autolaunch().enable();
@@ -850,17 +999,27 @@ pub fn run() {
                 save_persisted(&storage_path, &persisted);
             }
 
-            let initial_secs = persisted.settings.work_interval_min.max(1) * 60;
+            let today = today_key();
+            let now_secs = now_epoch_secs();
+            let (restored_mode, restored_secs) = restore_timer(
+                persisted.timer.as_ref(),
+                persisted.settings.work_interval_min,
+                &today,
+                now_secs,
+            );
+
             let mut core = AppCore {
                 persisted,
-                mode: TimerMode::Working,
-                seconds_remaining: initial_secs,
+                mode: restored_mode,
+                seconds_remaining: restored_secs,
                 break_elapsed_seconds: 0,
                 roast_seed: 0,
                 idle_seconds: 0,
                 idle_reset_triggered: false,
+                ticks_since_persist: 0,
                 storage_path,
             };
+            core.persist_now();
             let initial_snap = core.snapshot(&handle);
 
             app.manage(SharedState(Mutex::new(core)));
@@ -869,36 +1028,61 @@ pub fn run() {
             let status_item = MenuItem::with_id(
                 app,
                 "status",
-                "Next unshrimp: 45:00",
+                "Spine Tax due in 45:00",
                 false,
                 None::<&str>,
             )?;
-            let take_break_item =
-                MenuItem::with_id(app, "take-break", "Take Break Now", true, None::<&str>)?;
-            let snooze_item = MenuItem::with_id(
+            let take_break_item = MenuItem::with_id(
                 app,
-                "snooze",
-                format!("Snooze {}m", initial_snap.settings.snooze_min),
+                "take-break",
+                "Emergency Unfold (Take Break)",
                 true,
                 None::<&str>,
             )?;
-            let pause_item =
-                MenuItem::with_id(app, "toggle-pause", "Pause Timer", true, None::<&str>)?;
-            let reset_item =
-                MenuItem::with_id(app, "reset-timer", "Reset Work Timer", true, None::<&str>)?;
+            let snooze_item = MenuItem::with_id(
+                app,
+                "snooze",
+                format!("Bribe Timer ({}m Snooze)", initial_snap.settings.snooze_min),
+                true,
+                None::<&str>,
+            )?;
+            let pause_item = MenuItem::with_id(
+                app,
+                "toggle-pause",
+                "Freeze Time (Pause)",
+                true,
+                None::<&str>,
+            )?;
+            let reset_item = MenuItem::with_id(
+                app,
+                "reset-timer",
+                "Reset Prawn Clock",
+                true,
+                None::<&str>,
+            )?;
             let sep1 = PredefinedMenuItem::separator(app)?;
-            let open_item =
-                MenuItem::with_id(app, "open-dashboard", "Open Dashboard", true, None::<&str>)?;
+            let open_item = MenuItem::with_id(
+                app,
+                "open-dashboard",
+                "Open Spine HQ",
+                true,
+                None::<&str>,
+            )?;
             let test_popup_item = MenuItem::with_id(
                 app,
                 "test-popup",
-                "Test Corner Popup",
+                "Summon Shrimp Alert",
                 true,
                 None::<&str>,
             )?;
             let sep2 = PredefinedMenuItem::separator(app)?;
-            let quit_item =
-                MenuItem::with_id(app, "quit", "Quit Unshrimp", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(
+                app,
+                "quit",
+                "Abandon Spine (Quit)",
+                true,
+                None::<&str>,
+            )?;
 
             let tray_menu = Menu::with_items(
                 app,
@@ -918,14 +1102,19 @@ pub fn run() {
 
             app.manage(TrayHandles {
                 status_item,
-                pause_item,
+                take_break_item,
                 snooze_item,
+                pause_item,
+                reset_item,
+                open_item,
+                test_popup_item,
+                quit_item,
             });
 
             let mut tray_builder = TrayIconBuilder::with_id(TRAY_ID)
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
-                .tooltip("Unshrimp — Degremlinize Your Spine")
+                .tooltip("Unshrimp — Department of Crustacean Ergonomics")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "take-break" => {
                         let _ = start_break_internal(app);
@@ -946,6 +1135,7 @@ pub fn run() {
                         let _ = trigger_reminder_internal(app);
                     }
                     "quit" => {
+                        persist_before_exit(app);
                         app.exit(0);
                     }
                     _ => {}
@@ -977,14 +1167,15 @@ pub fn run() {
             // Close dashboard to system tray instead of exiting
             if let Some(main_win) = app.get_webview_window("main") {
                 let win_clone = main_win.clone();
+                let handle_clone = handle.clone();
                 main_win.on_window_event(move |event| {
                     if let WindowEvent::CloseRequested { api, .. } = event {
                         api.prevent_close();
+                        persist_before_exit(&handle_clone);
                         let _ = win_clone.hide();
                     }
                 });
 
-                // Show dashboard unless launched with --minimized (from OS autostart)
                 let launched_minimized = std::env::args().any(|a| a == "--minimized");
                 if !launched_minimized {
                     let _ = main_win.show();
@@ -992,7 +1183,6 @@ pub fn run() {
                 }
             }
 
-            // Start accurate background 1-second timer thread
             spawn_background_ticker(handle);
 
             Ok(())
@@ -1021,19 +1211,20 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Unshrimp");
 
-    app.run(|app_handle, event| {
+    app.run(|app_handle, event| match event {
+        tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
+            persist_before_exit(app_handle);
+        }
         #[cfg(target_os = "macos")]
-        if let tauri::RunEvent::Reopen {
+        tauri::RunEvent::Reopen {
             has_visible_windows,
             ..
-        } = event
-        {
+        } => {
             if !has_visible_windows {
                 show_main_window(app_handle);
             }
         }
-        #[cfg(not(target_os = "macos"))]
-        let _ = (app_handle, event);
+        _ => {}
     });
 }
 
@@ -1054,7 +1245,9 @@ mod tests {
 
         assert!(light[0].daily_goal < medium[0].daily_goal);
         assert!(medium[0].daily_goal < hard[0].daily_goal);
-        assert!(medium.iter().all(|e| e.video_url.starts_with("https://www.youtube.com/watch?v=")));
+        assert!(medium
+            .iter()
+            .all(|e| e.video_url.starts_with("https://www.youtube.com/watch?v=")));
     }
 
     #[test]
@@ -1066,7 +1259,6 @@ mod tests {
         };
         assert_eq!(compute_overall_pct(&exercises, &day), 0);
 
-        // Complete 100% of push-ups (50/50)
         day.logs.push(ActivityLog {
             id: "1".to_string(),
             exercise_id: "pushups".to_string(),
@@ -1080,5 +1272,37 @@ mod tests {
         let next = pick_suggested_exercise(&exercises, &day);
         assert_ne!(next.as_deref(), Some("pushups"));
     }
-}
 
+    #[test]
+    fn timer_persists_across_close_and_reopen() {
+        let now = 1_700_000_000;
+        let saved = build_persisted_timer(&TimerMode::Working, 1800, "2026-12-29", now);
+
+        // Reopen 30 seconds later -> resumes at 1770s (does NOT reset to 2700s!)
+        let (mode, secs) = restore_timer(Some(&saved), 45, "2026-12-29", now + 30);
+        assert_eq!(mode, TimerMode::Working);
+        assert_eq!(secs, 1770);
+
+        // Reopen after paused -> exact frozen remaining seconds preserved
+        let paused = build_persisted_timer(&TimerMode::Paused, 1234, "2026-12-29", now);
+        let (pmode, psecs) = restore_timer(Some(&paused), 45, "2026-12-29", now + 600);
+        assert_eq!(pmode, TimerMode::Paused);
+        assert_eq!(psecs, 1234);
+
+        // Expired while briefly closed (closed with 1m left, reopened 3m later) -> 5s grace
+        let nearly_done = build_persisted_timer(&TimerMode::Snoozed, 60, "2026-12-29", now);
+        let (emode, esecs) = restore_timer(Some(&nearly_done), 45, "2026-12-29", now + 180);
+        assert_eq!(emode, TimerMode::Snoozed);
+        assert_eq!(esecs, 5);
+
+        // Next morning (different date) -> fresh full interval
+        let (nmode, nsecs) = restore_timer(Some(&saved), 45, "2026-12-30", now + 300);
+        assert_eq!(nmode, TimerMode::Working);
+        assert_eq!(nsecs, 45 * 60);
+
+        // Closed for longer than a full work interval (e.g. 2 hours) -> fresh interval
+        let (lmode, lsecs) = restore_timer(Some(&saved), 45, "2026-12-29", now + 7200);
+        assert_eq!(lmode, TimerMode::Working);
+        assert_eq!(lsecs, 45 * 60);
+    }
+}

@@ -1,21 +1,24 @@
 import {
   Bell,
+  Briefcase,
   Check,
   ChevronDown,
   ChevronUp,
   Flame,
+  Megaphone,
   Pause,
   Play,
   Plus,
   RotateCcw,
   Sliders,
-  Sparkles,
   Trash2,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
+  ABSURD_NEWS_TICKER,
+  CHEEKY_LOG_REACTIONS,
   COLOR_SWATCH,
   DIFFICULTY_TIERS,
   EXERCISE_LIBRARY,
@@ -28,7 +31,6 @@ import {
   formatAmount,
   formatMMSS,
   formatUnitLabel,
-  getPostureRank,
 } from "../data/presets";
 import { playChime } from "../lib/audio";
 import { api } from "../lib/tauriApi";
@@ -41,6 +43,7 @@ import type {
   Unit,
 } from "../types";
 import { ExerciseGuideModal, type GuideTarget } from "./ExerciseGuideModal";
+import { SpineCurvatureCard } from "./SpineCurvatureCard";
 
 type TabId = "goals" | "presets" | "settings";
 
@@ -57,6 +60,9 @@ export function Dashboard({ snapshot }: Props) {
   const [guideTarget, setGuideTarget] = useState<GuideTarget | null>(null);
   const [editingExId, setEditingExId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [tickerIdx, setTickerIdx] = useState<number>(
+    () => Math.floor(Date.now() / 60000) % ABSURD_NEWS_TICKER.length,
+  );
 
   // New custom activity form state
   const [newName, setNewName] = useState("");
@@ -72,7 +78,7 @@ export function Dashboard({ snapshot }: Props) {
     setToast(msg);
     window.setTimeout(() => {
       setToast((curr) => (curr === msg ? null : curr));
-    }, 2500);
+    }, 3000);
   };
 
   const doneByExercise = useMemo(() => {
@@ -100,10 +106,18 @@ export function Dashboard({ snapshot }: Props) {
     activeTierMeta?.name ?? "Medium"
   }${snapshot.activePreset.customized ? " (Custom)" : ""}`;
 
-  const postureRank = getPostureRank(snapshot.overallPct, cheeky);
-
   const patchSettings = async (partial: Partial<typeof snapshot.settings>) => {
     await api.updateSettings({ ...snapshot.settings, ...partial });
+  };
+
+  const handleToggleBossMode = async () => {
+    const nextCheeky = !cheeky;
+    await patchSettings({ cheekyMode: nextCheeky });
+    notify(
+      nextCheeky
+        ? "Unhinged Crustacean Mode restored. Resume shrimp shaming."
+        : "Boss Mode engaged. All prawn propaganda concealed.",
+    );
   };
 
   const handleToggleAutostart = async () => {
@@ -112,7 +126,9 @@ export function Dashboard({ snapshot }: Props) {
       await api.setAutostart(next);
       notify(
         next
-          ? "Unshrimp will launch quietly in your tray at login!"
+          ? cheeky
+            ? "Unshrimp will ambush your spine automatically on login!"
+            : "Launch at login enabled"
           : "Launch at login disabled",
       );
     } catch (err) {
@@ -123,7 +139,18 @@ export function Dashboard({ snapshot }: Props) {
   const handleQuickLog = async (ex: Exercise) => {
     await api.logActivity(ex.id, ex.perBreak);
     if (snapshot.settings.soundEnabled) playChime("complete");
-    notify(`Logged ${formatUnitLabel(ex.perBreak, ex.unit)} ${ex.name}`);
+    if (cheeky) {
+      const reaction =
+        CHEEKY_LOG_REACTIONS[
+          (snapshot.today.logs.length + tickerIdx) % CHEEKY_LOG_REACTIONS.length
+        ];
+      notify(
+        `+${formatUnitLabel(ex.perBreak, ex.unit)} ${ex.name}! ${reaction}`,
+      );
+      setTickerIdx((i) => (i + 1) % ABSURD_NEWS_TICKER.length);
+    } else {
+      notify(`Logged ${formatUnitLabel(ex.perBreak, ex.unit)} ${ex.name}`);
+    }
   };
 
   const handleApplyPack = async (packId: string, merge: boolean) => {
@@ -212,11 +239,10 @@ export function Dashboard({ snapshot }: Props) {
         : snapshot.mode === "paused"
           ? "Paused"
           : snapshot.mode === "reminding"
-            ? "Break!"
+            ? cheeky
+              ? "UNFOLD!"
+              : "Break!"
             : `Break ${formatMMSS(snapshot.breakElapsedSeconds)}`;
-
-  const ringCirc = 125.66;
-  const ringOffset = ringCirc - (ringCirc * Math.min(100, snapshot.overallPct)) / 100;
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--fg)]">
@@ -224,29 +250,47 @@ export function Dashboard({ snapshot }: Props) {
       <header className="sticky top-0 z-30 bg-[var(--surface)]/95 backdrop-blur border-b border-[var(--border)] px-4 sm:px-6 py-2.5">
         <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
           {/* Brand + Tabs */}
-          <div className="flex items-center gap-4 min-w-0">
-            <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <button
+              onClick={() => {
+                if (cheeky) {
+                  setTickerIdx((i) => (i + 1) % ABSURD_NEWS_TICKER.length);
+                  notify("🦐 *angry exoskeleton clicking noises*");
+                }
+              }}
+              className="flex items-center gap-2.5 shrink-0 text-left cursor-pointer"
+              title={
+                cheeky
+                  ? "Click for next ergonomic bulletin"
+                  : "Unshrimp"
+              }
+            >
               <img
                 src="/unshrimp-icon.png"
-                alt="Unshrimp mascot"
-                className="w-8 h-8 rounded-lg shadow-sm"
+                alt="Unshrimp office-shrimp mascot"
+                className="w-9 h-9 rounded-xl shadow-sm"
               />
               <div className="leading-tight">
-                <div className="font-extrabold text-sm tracking-tight">
-                  Unshrimp
+                <div className="font-extrabold text-sm tracking-tight flex items-center gap-1">
+                  <span>Unshrimp</span>
+                  {cheeky && (
+                    <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-[var(--brand-soft)] text-[var(--brand)]">
+                      HQ
+                    </span>
+                  )}
                 </div>
-                <div className="text-xs text-[var(--fg-muted)] hidden sm:block">
+                <div className="text-[11px] text-[var(--fg-muted)] hidden sm:block">
                   {cheeky
-                    ? "Degremlinize your spine"
+                    ? "Dept. of Crustacean Ergonomics"
                     : "Break & movement tracker"}
                 </div>
               </div>
-            </div>
+            </button>
 
             <nav className="flex items-center gap-1 bg-[var(--surface-muted)] p-1 rounded-xl border border-[var(--border)]">
               {(
                 [
-                  { id: "goals", label: "Daily Goals" },
+                  { id: "goals", label: cheeky ? "Spine HQ" : "Daily Goals" },
                   { id: "presets", label: "Presets & Library" },
                   { id: "settings", label: "Settings" },
                 ] as const
@@ -266,8 +310,28 @@ export function Dashboard({ snapshot }: Props) {
             </nav>
           </div>
 
-          {/* Live Timer & Quick Actions */}
+          {/* Live Timer, Boss Disguise & Quick Actions */}
           <div className="flex items-center gap-2">
+            {/* 1-Click Panic Boss Mode Switch */}
+            <button
+              onClick={() => void handleToggleBossMode()}
+              title={
+                cheeky
+                  ? "Boss walking by? Switch to Polite HR Disguise"
+                  : "Return to Unhinged Crustacean Mode"
+              }
+              className={`px-2 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                cheeky
+                  ? "border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                  : "border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]"
+              }`}
+            >
+              <Briefcase className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">
+                {cheeky ? "Boss Mode" : "HR Disguise ON"}
+              </span>
+            </button>
+
             <button
               onClick={() => void api.togglePause()}
               title={
@@ -301,14 +365,16 @@ export function Dashboard({ snapshot }: Props) {
               className="px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-muted)] text-xs font-medium flex items-center gap-1.5 cursor-pointer"
             >
               <Bell className="w-3.5 h-3.5 text-[var(--brand)]" />
-              <span className="hidden sm:inline">Test Popup</span>
+              <span className="hidden sm:inline">
+                {cheeky ? "Test Alert" : "Test Popup"}
+              </span>
             </button>
 
             <button
               onClick={() => void api.startBreak()}
-              className="px-3 py-1.5 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-semibold cursor-pointer transition-colors"
+              className="px-3 py-1.5 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-bold cursor-pointer transition-colors"
             >
-              {cheeky ? "Unfold Now" : "Take Break"}
+              {cheeky ? "Emergency Unfold" : "Take Break"}
             </button>
           </div>
         </div>
@@ -316,67 +382,54 @@ export function Dashboard({ snapshot }: Props) {
 
       {/* Main Content */}
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+        {/* Absurd Ergonomic Breaking News Strip (Unhinged Mode Only) */}
+        {cheeky && (
+          <button
+            onClick={() =>
+              setTickerIdx((i) => (i + 1) % ABSURD_NEWS_TICKER.length)
+            }
+            className="w-full text-left rounded-xl bg-[var(--brand-soft)] border border-[var(--brand)]/30 px-3.5 py-2 flex items-center justify-between gap-3 hover:border-[var(--brand)]/60 transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Megaphone className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+              <span className="text-xs font-semibold text-[var(--fg)] truncate">
+                {ABSURD_NEWS_TICKER[tickerIdx]}
+              </span>
+            </div>
+            <span className="text-[11px] font-medium text-[var(--brand)] shrink-0 hidden sm:inline">
+              Next memo →
+            </span>
+          </button>
+        )}
+
         {/* ======================================================= */}
-        {/* TAB 1: DAILY GOALS & STREAK DASHBOARD                   */}
+        {/* TAB 1: DAILY GOALS & SPINE HQ DASHBOARD                 */}
         {/* ======================================================= */}
         {tab === "goals" && (
           <div className="space-y-5">
             {/* Hero Summary Row */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-              {/* Completion Ring + Posture Rank */}
-              <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 flex items-center justify-between gap-3">
-                <div className="space-y-1 min-w-0">
-                  <div className="text-xs text-[var(--fg-muted)] font-medium">
-                    {cheeky ? "Daily Spine Tax Paid" : "Daily Goal Completion"}
-                  </div>
-                  <div className="text-3xl font-extrabold tabular-nums">
-                    {snapshot.overallPct}%
-                  </div>
-                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] text-xs font-semibold">
-                    <Sparkles className="w-3 h-3 shrink-0" />
-                    <span className="truncate">{postureRank}</span>
-                  </div>
-                  <div className="text-xs text-[var(--fg-muted)] pt-0.5">
-                    {completedGoalsCount} of {snapshot.exercises.length} targets
-                    reached
-                  </div>
-                </div>
-                <svg
-                  className="w-16 h-16 -rotate-90 shrink-0"
-                  viewBox="0 0 48 48"
-                >
-                  <circle
-                    cx="24"
-                    cy="24"
-                    r="20"
-                    fill="none"
-                    stroke="var(--surface-muted)"
-                    strokeWidth="5"
-                  />
-                  <circle
-                    cx="24"
-                    cy="24"
-                    r="20"
-                    fill="none"
-                    stroke="var(--brand)"
-                    strokeWidth="5"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCirc}
-                    strokeDashoffset={ringOffset}
-                    className="transition-all duration-500"
-                  />
-                </svg>
-              </div>
+              {/* Spine-o-Meter SVG Card (or Clean Ring in Boss Mode) */}
+              <SpineCurvatureCard
+                overallPct={snapshot.overallPct}
+                completedGoals={completedGoalsCount}
+                totalGoals={snapshot.exercises.length}
+                cheeky={cheeky}
+              />
 
               {/* Muscle Group Balance + 7-Day Streak */}
               <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 flex flex-col justify-between gap-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--fg-muted)]">
-                    Muscle Balance
+                  <span className="text-xs font-bold text-[var(--fg-muted)]">
+                    {cheeky ? "Vertebrate Coverage" : "Muscle Balance"}
                   </span>
                   <span className="inline-flex items-center gap-1 text-xs font-bold text-[var(--brand)]">
                     <Flame className="w-3.5 h-3.5" />
-                    {snapshot.streakDays}d streak
+                    {cheeky
+                      ? snapshot.streakDays > 0
+                        ? `${snapshot.streakDays}d Anti-Prawn`
+                        : "0d · Freshly Boiled"
+                      : `${snapshot.streakDays}d streak`}
                   </span>
                 </div>
 
@@ -468,14 +521,20 @@ export function Dashboard({ snapshot }: Props) {
               <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 flex flex-col justify-between gap-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="text-xs text-[var(--fg-muted)] font-medium">
+                    <div className="text-xs text-[var(--fg-muted)] font-semibold">
                       {snapshot.mode === "snoozed"
-                        ? "Snoozed Until"
-                        : "Next Break In"}
+                        ? cheeky
+                          ? "Bribe Expires In"
+                          : "Snoozed Until"
+                        : cheeky
+                          ? "Next Spine Tax In"
+                          : "Next Break In"}
                     </div>
                     <div className="text-3xl font-extrabold font-mono tabular-nums">
                       {snapshot.mode === "paused"
-                        ? "Paused"
+                        ? cheeky
+                          ? "Frozen"
+                          : "Paused"
                         : snapshot.mode === "reminding"
                           ? "NOW!"
                           : snapshot.mode === "breaking"
@@ -485,17 +544,20 @@ export function Dashboard({ snapshot }: Props) {
                   </div>
                   <div className="text-right text-xs">
                     <div className="font-bold tabular-nums">
-                      {snapshot.today.breaksTaken} breaks
+                      {snapshot.today.breaksTaken}{" "}
+                      {cheeky ? "unfolds" : "breaks"}
                     </div>
                     <div className="text-[var(--fg-muted)]">
-                      {snapshot.today.snoozed} snz · {snapshot.today.skipped}{" "}
-                      skp
+                      {snapshot.today.snoozed}{" "}
+                      {cheeky ? "bribes" : "snz"} · {snapshot.today.skipped}{" "}
+                      {cheeky ? "shame-skips" : "skp"}
                     </div>
                   </div>
                 </div>
 
-                <div className="text-xs text-[var(--fg-muted)]">
-                  Runs quietly in your system tray when closed.
+                <div className="text-xs text-[var(--fg-muted)] leading-snug">
+                  Timer &amp; logs persist across restarts and run quietly in
+                  your system tray.
                   {snapshot.autostartEnabled && " Auto-launches at login."}
                 </div>
 
@@ -504,7 +566,13 @@ export function Dashboard({ snapshot }: Props) {
                     onClick={() => void api.togglePause()}
                     className="flex-1 py-1.5 rounded-lg bg-[var(--surface-muted)] hover:opacity-85 border border-[var(--border)] text-xs font-semibold cursor-pointer"
                   >
-                    {snapshot.mode === "paused" ? "Resume" : "Pause"}
+                    {snapshot.mode === "paused"
+                      ? cheeky
+                        ? "Unfreeze"
+                        : "Resume"
+                      : cheeky
+                        ? "Freeze Clock"
+                        : "Pause"}
                   </button>
                   <button
                     onClick={() => void api.resetTimer()}
@@ -522,13 +590,15 @@ export function Dashboard({ snapshot }: Props) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-sm font-bold">
-                    Today's Physical Activity Targets
+                    {cheeky
+                      ? "Today's Mandatory Spine Tax"
+                      : "Today's Physical Activity Targets"}
                   </h2>
                   <span className="text-xs px-2.5 py-0.5 rounded-full bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg-muted)] font-medium">
                     {activePlanLabel}
                   </span>
                 </div>
-                <div className="flex items-center gap-3 text-xs font-medium">
+                <div className="flex items-center gap-3 text-xs font-semibold">
                   <button
                     onClick={() => setTab("presets")}
                     className="text-[var(--brand)] hover:underline cursor-pointer"
@@ -572,7 +642,7 @@ export function Dashboard({ snapshot }: Props) {
                                 : "bg-[var(--surface-muted)] text-[var(--fg-muted)]"
                             }`}
                           >
-                            {met ? "Done ✓" : `${ratio}%`}
+                            {met ? (cheeky ? "Tax Paid ✓" : "Done ✓") : `${ratio}%`}
                           </span>
                         </div>
                         <div>
@@ -591,7 +661,9 @@ export function Dashboard({ snapshot }: Props) {
                         </div>
                         <div className="text-xs text-[var(--fg-muted)]">
                           {met
-                            ? "Daily goal conquered!"
+                            ? cheeky
+                              ? "Spine thoroughly un-shrimped!"
+                              : "Daily goal conquered!"
                             : `${formatUnitLabel(left, ex.unit)} left · ${formatUnitLabel(ex.perBreak, ex.unit)}/set`}
                         </div>
                       </div>
@@ -630,9 +702,15 @@ export function Dashboard({ snapshot }: Props) {
             <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-bold">Today's Activity Log</h2>
+                  <h2 className="text-sm font-bold">
+                    {cheeky
+                      ? "Today's Anti-Prawn Evidence Log"
+                      : "Today's Activity Log"}
+                  </h2>
                   <p className="text-xs text-[var(--fg-muted)]">
-                    Every micro-workout logged during breaks or manually
+                    {cheeky
+                      ? "Admissible in court to prove you are not legally a crustacean"
+                      : "Every micro-workout logged during breaks or manually"}
                   </p>
                 </div>
                 {snapshot.today.logs.length > 0 && (
@@ -646,9 +724,9 @@ export function Dashboard({ snapshot }: Props) {
               </div>
 
               {snapshot.today.logs.length === 0 ? (
-                <div className="py-6 text-center text-xs text-[var(--fg-muted)]">
+                <div className="py-6 text-center text-xs text-[var(--fg-muted)] max-w-md mx-auto leading-relaxed">
                   {cheeky
-                    ? "Zero reps logged today. Your chair is currently winning — hit Unfold Now to fight back!"
+                    ? "Zero reps logged today. Archaeologists will someday find your skeleton fused to this swivel chair. Click Emergency Unfold above to alter your destiny."
                     : "No activities logged yet today. Take a break or quick-log a set above."}
                 </div>
               ) : (
@@ -706,7 +784,9 @@ export function Dashboard({ snapshot }: Props) {
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-bold">
-                    Preset Goal Packs by Muscle Group &amp; Difficulty
+                    {cheeky
+                      ? "Rehabilitation Protocols by Muscle Group & Intensity"
+                      : "Preset Goal Packs by Muscle Group & Difficulty"}
                   </h2>
                   <p className="text-xs text-[var(--fg-muted)] mt-0.5">
                     Pick a difficulty tier and muscle group focus to load a
@@ -1103,27 +1183,23 @@ export function Dashboard({ snapshot }: Props) {
                   )}
                 </div>
 
-                {/* Tone of Voice: Shrimp Roast vs Polite HR Mode */}
+                {/* Tone of Voice: Unhinged Crustacean vs Boss Mode (Polite HR) */}
                 <div className="pt-2.5 border-t border-[var(--border)] flex items-center justify-between gap-3">
                   <div>
-                    <div className="text-xs font-bold">Popup Tone</div>
+                    <div className="text-xs font-bold">Personality Engine</div>
                     <div className="text-xs text-[var(--fg-muted)]">
-                      Switch to Polite HR Mode when screen-sharing
+                      Toggle Boss Mode anytime when screen-sharing
                     </div>
                   </div>
                   <button
-                    onClick={() =>
-                      void patchSettings({
-                        cheekyMode: !snapshot.settings.cheekyMode,
-                      })
-                    }
+                    onClick={() => void handleToggleBossMode()}
                     className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer shrink-0 ${
                       cheeky
                         ? "bg-[var(--brand)] text-white"
                         : "bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg)]"
                     }`}
                   >
-                    {cheeky ? "Shrimp Roast" : "Polite HR"}
+                    {cheeky ? "Unhinged Shrimp" : "Polite HR Mode"}
                   </button>
                 </div>
               </div>
@@ -1190,7 +1266,9 @@ export function Dashboard({ snapshot }: Props) {
                 {/* Snooze Duration */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold">Snooze Duration</span>
+                    <span className="font-bold">
+                      {cheeky ? "Bribe / Snooze Duration" : "Snooze Duration"}
+                    </span>
                     <span className="font-mono font-semibold tabular-nums">
                       {snapshot.settings.snoozeMin} min
                     </span>
@@ -1639,9 +1717,9 @@ export function Dashboard({ snapshot }: Props) {
 
       {/* Toast Feedback */}
       {toast && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full bg-[var(--fg)] text-[var(--bg)] text-xs font-semibold shadow-lg flex items-center gap-1.5 animate-pop-in">
-          <Check className="w-3.5 h-3.5 text-[var(--brand)]" />
-          <span>{toast}</span>
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full bg-[var(--fg)] text-[var(--bg)] text-xs font-semibold shadow-lg flex items-center gap-1.5 animate-pop-in max-w-[90vw]">
+          <Check className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+          <span className="truncate">{toast}</span>
         </div>
       )}
     </div>
