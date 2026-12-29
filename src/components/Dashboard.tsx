@@ -1343,6 +1343,50 @@ export function Dashboard({ snapshot }: Props) {
                   </div>
                 </div>
 
+                {/* Floating Mini-Timer Pill */}
+                <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold">
+                      {cheeky ? "Floating Prawn Pill" : "Mini Floating Timer Pill"}
+                    </div>
+                    <div className="text-xs text-[var(--fg-muted)]">
+                      Always-visible draggable timer &amp; % pill (great for Windows)
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {snapshot.settings.floatingPillEnabled && (
+                      <button
+                        onClick={() => {
+                          void api.resetPillPosition();
+                          notify("Mini pill snapped back to corner");
+                        }}
+                        className="px-2 py-1 rounded-lg border border-[var(--border)] hover:bg-[var(--surface-muted)] text-xs cursor-pointer"
+                        title="Snap mini pill back to your selected screen corner"
+                      >
+                        Reset pos
+                      </button>
+                    )}
+                    <button
+                      onClick={() => {
+                        const next = !snapshot.settings.floatingPillEnabled;
+                        void api.toggleFloatingPill();
+                        notify(
+                          next
+                            ? "Mini floating timer pill enabled — drag it anywhere!"
+                            : "Mini floating timer pill hidden",
+                        );
+                      }}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                        snapshot.settings.floatingPillEnabled
+                          ? "bg-[var(--brand)] text-white"
+                          : "bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg-muted)]"
+                      }`}
+                    >
+                      {snapshot.settings.floatingPillEnabled ? "Visible" : "Hidden"}
+                    </button>
+                  </div>
+                </div>
+
                 {/* Chime */}
                 <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2">
                   <div>

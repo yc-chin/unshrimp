@@ -66,9 +66,9 @@ jobs:
             - **Linux:** Download **`.deb`** (Ubuntu/Debian) or **`.AppImage`** (universal).
 
             ### What's New in v__VERSION__
-            - 🦐 **Redesigned Mascot Icon:** Stressed office-wear shrimp hunched over a desktop monitor!
-            - ⏱️ **Persistent Break Timer & Single-Instance Guard:** Closing and reopening the app now cleanly resumes your countdown instead of resetting.
-            - 📈 **Live Spine-o-Meter™ & Full Absurdist Overhaul:** Uncurling spine X-ray SVG, Chiropractor Yacht Fund readout, breaking ergonomic memos, absurd tray & popup dispatches, and a 1-click **Boss Mode** stealth toggle.
+            - ⏱️ **Mini Floating Timer Pill (Always-On-Top & Draggable):** Keep your live break countdown, circular progress ring, and daily `%` visible at all times—especially handy on Windows! Drag it anywhere on screen (remembers its spot across restarts), click to open Spine HQ, pause in 1 click, or toggle it anytime in Settings or the system tray.
+            - 🦐 **Redesigned Office-Shrimp Mascot & Spine-o-Meter™:** Persistent break timer across restarts, live uncurling Spine-o-Meter SVG, absurd crustacean copy, and 1-click Boss Mode.
+            - 📄 **1-Page Visual Quickstart PDF:** Included in the repo (`docs/Unshrimp-Quickstart.pdf`).
 
             See the [step-by-step installation guide](https://github.com/yc-chin/unshrimp#-download--install-no-coding-needed) for first-time open instructions.
           releaseDraft: true

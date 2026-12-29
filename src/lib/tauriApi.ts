@@ -41,6 +41,8 @@ function ensureBrowserMock(): RuntimeSnapshot {
       weeklyRotation: false,
       cheekyMode: true,
       autostartInitialized: true,
+      floatingPillEnabled: true,
+      pillPosition: null,
     },
     activePreset: {
       packId: "balanced",
@@ -259,6 +261,21 @@ export const api = {
       return invoke<RuntimeSnapshot>("set_autostart", { enabled });
     const s = ensureBrowserMock();
     s.autostartEnabled = enabled;
+    return recalcBrowserMock(s);
+  },
+  async toggleFloatingPill(): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime())
+      return invoke<RuntimeSnapshot>("toggle_floating_pill");
+    const s = ensureBrowserMock();
+    s.settings.floatingPillEnabled = !s.settings.floatingPillEnabled;
+    return recalcBrowserMock(s);
+  },
+  async resetPillPosition(): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime())
+      return invoke<RuntimeSnapshot>("reset_pill_position");
+    const s = ensureBrowserMock();
+    s.settings.pillPosition = null;
+    s.settings.floatingPillEnabled = true;
     return recalcBrowserMock(s);
   },
   async subscribeState(

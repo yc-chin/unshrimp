@@ -1,6 +1,6 @@
 [package]
 name = "unshrimp"
-version = "0.2.0"
+version = "0.3.0"
 description = "Unshrimp — Cross-platform background break reminder & micro-workout tracker"
 authors = ["Unshrimp"]
 edition = "2021"

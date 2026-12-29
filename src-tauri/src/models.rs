@@ -81,6 +81,10 @@ pub struct DayRecord {
     pub skipped: u32,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -94,6 +98,10 @@ pub struct Settings {
     pub cheeky_mode: bool,
     #[serde(default)]
     pub autostart_initialized: bool,
+    #[serde(default = "default_true")]
+    pub floating_pill_enabled: bool,
+    #[serde(default)]
+    pub pill_position: Option<(i32, i32)>,
 }
 
 impl Default for Settings {
@@ -108,6 +116,8 @@ impl Default for Settings {
             weekly_rotation: false,
             cheeky_mode: true,
             autostart_initialized: false,
+            floating_pill_enabled: true,
+            pill_position: None,
         }
     }
 }

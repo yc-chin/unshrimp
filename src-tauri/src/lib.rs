@@ -41,6 +41,7 @@ struct TrayHandles {
     pause_item: MenuItem<Wry>,
     reset_item: MenuItem<Wry>,
     open_item: MenuItem<Wry>,
+    pill_item: MenuItem<Wry>,
     test_popup_item: MenuItem<Wry>,
     quit_item: MenuItem<Wry>,
 }
@@ -408,6 +409,13 @@ fn update_tray_ui(app: &AppHandle, snap: &RuntimeSnapshot) {
             });
             let _ = handles.reset_item.set_text("Reset Prawn Clock");
             let _ = handles.open_item.set_text("Open Spine HQ");
+            let _ = handles.pill_item.set_text(
+                if snap.settings.floating_pill_enabled {
+                    "Hide Floating Prawn Pill"
+                } else {
+                    "Show Floating Prawn Pill"
+                },
+            );
             let _ = handles.test_popup_item.set_text("Summon Shrimp Alert");
             let _ = handles.quit_item.set_text("Abandon Spine (Quit)");
         } else {
@@ -422,6 +430,13 @@ fn update_tray_ui(app: &AppHandle, snap: &RuntimeSnapshot) {
             });
             let _ = handles.reset_item.set_text("Reset Work Timer");
             let _ = handles.open_item.set_text("Open Dashboard");
+            let _ = handles.pill_item.set_text(
+                if snap.settings.floating_pill_enabled {
+                    "Hide Mini Timer Pill"
+                } else {
+                    "Show Mini Timer Pill"
+                },
+            );
             let _ = handles.test_popup_item.set_text("Test Corner Popup");
             let _ = handles.quit_item.set_text("Quit Unshrimp");
         }
@@ -447,6 +462,17 @@ fn update_tray_ui(app: &AppHandle, snap: &RuntimeSnapshot) {
             let _ = tray.set_title(Some(&short));
         }
     }
+}
+
+fn sync_pill_from_snapshot(app: &AppHandle, snap: &RuntimeSnapshot, force_reposition: bool) {
+    popup::sync_pill_visibility(
+        app,
+        snap.settings.floating_pill_enabled,
+        &snap.mode,
+        &snap.settings.popup_corner,
+        snap.settings.pill_position,
+        force_reposition,
+    );
 }
 
 fn broadcast_state(app: &AppHandle, snap: &RuntimeSnapshot) {
@@ -524,6 +550,7 @@ fn snooze_internal(app: &AppHandle, custom_minutes: Option<u32>) -> RuntimeSnaps
         core.snapshot(app)
     };
     popup::hide_popup(app);
+    sync_pill_from_snapshot(app, &snap, false);
     broadcast_state(app, &snap);
     snap
 }
@@ -543,6 +570,7 @@ fn skip_internal(app: &AppHandle) -> RuntimeSnapshot {
         core.snapshot(app)
     };
     popup::hide_popup(app);
+    sync_pill_from_snapshot(app, &snap, false);
     broadcast_state(app, &snap);
     snap
 }
@@ -563,6 +591,7 @@ fn finish_break_internal(app: &AppHandle) -> RuntimeSnapshot {
         core.snapshot(app)
     };
     popup::hide_popup(app);
+    sync_pill_from_snapshot(app, &snap, false);
     broadcast_state(app, &snap);
     snap
 }
@@ -594,6 +623,35 @@ fn reset_timer_internal(app: &AppHandle) -> RuntimeSnapshot {
         core.snapshot(app)
     };
     popup::hide_popup(app);
+    sync_pill_from_snapshot(app, &snap, false);
+    broadcast_state(app, &snap);
+    snap
+}
+
+fn toggle_floating_pill_internal(app: &AppHandle) -> RuntimeSnapshot {
+    let snap = {
+        let state = app.state::<SharedState>();
+        let mut core = state.0.lock().unwrap();
+        core.persisted.settings.floating_pill_enabled =
+            !core.persisted.settings.floating_pill_enabled;
+        core.persist_now();
+        core.snapshot(app)
+    };
+    sync_pill_from_snapshot(app, &snap, false);
+    broadcast_state(app, &snap);
+    snap
+}
+
+fn reset_pill_position_internal(app: &AppHandle) -> RuntimeSnapshot {
+    let snap = {
+        let state = app.state::<SharedState>();
+        let mut core = state.0.lock().unwrap();
+        core.persisted.settings.pill_position = None;
+        core.persisted.settings.floating_pill_enabled = true;
+        core.persist_now();
+        core.snapshot(app)
+    };
+    sync_pill_from_snapshot(app, &snap, true);
     broadcast_state(app, &snap);
     snap
 }
@@ -732,16 +790,19 @@ fn update_settings(
     state: State<'_, SharedState>,
     settings: Settings,
 ) -> RuntimeSnapshot {
-    let (snap, corner, popup_visible) = {
+    let (snap, corner, popup_visible, reposition_pill) = {
         let mut core = state.0.lock().unwrap();
         let prev_interval = core.persisted.settings.work_interval_min;
         let prev_rotation = core.persisted.settings.weekly_rotation;
+        let prev_corner = core.persisted.settings.popup_corner.clone();
 
         let mut next = settings;
         next.work_interval_min = next.work_interval_min.clamp(1, 180);
         next.snooze_min = next.snooze_min.clamp(1, 120);
         next.idle_threshold_min = next.idle_threshold_min.clamp(1, 60);
         next.autostart_initialized = core.persisted.settings.autostart_initialized;
+        // Preserve the user's dragged pill position so changing unrelated settings never resets it
+        next.pill_position = core.persisted.settings.pill_position;
 
         if next.work_interval_min != prev_interval && core.mode == TimerMode::Working {
             if core.seconds_remaining == prev_interval * 60 {
@@ -753,6 +814,7 @@ fn update_settings(
             }
         }
 
+        let reposition_pill = next.popup_corner != prev_corner && next.pill_position.is_none();
         core.persisted.settings = next.clone();
 
         if next.weekly_rotation && !prev_rotation {
@@ -763,7 +825,7 @@ fn update_settings(
         core.persist_now();
         let popup_visible = matches!(core.mode, TimerMode::Reminding | TimerMode::Breaking);
         let snap = core.snapshot(&app);
-        (snap, next.popup_corner, popup_visible)
+        (snap, next.popup_corner, popup_visible, reposition_pill)
     };
 
     if popup_visible {
@@ -775,6 +837,7 @@ fn update_settings(
         popup::position_and_size_popup(&app, &corner, h);
     }
 
+    sync_pill_from_snapshot(&app, &snap, reposition_pill);
     broadcast_state(&app, &snap);
     snap
 }
@@ -872,6 +935,16 @@ fn set_autostart(
     };
     broadcast_state(&app, &snap);
     Ok(snap)
+}
+
+#[tauri::command]
+fn toggle_floating_pill(app: AppHandle) -> RuntimeSnapshot {
+    toggle_floating_pill_internal(&app)
+}
+
+#[tauri::command]
+fn reset_pill_position(app: AppHandle) -> RuntimeSnapshot {
+    reset_pill_position_internal(&app)
 }
 
 #[tauri::command]
@@ -1068,6 +1141,17 @@ pub fn run() {
                 true,
                 None::<&str>,
             )?;
+            let pill_item = MenuItem::with_id(
+                app,
+                "toggle-pill",
+                if initial_snap.settings.floating_pill_enabled {
+                    "Hide Floating Prawn Pill"
+                } else {
+                    "Show Floating Prawn Pill"
+                },
+                true,
+                None::<&str>,
+            )?;
             let test_popup_item = MenuItem::with_id(
                 app,
                 "test-popup",
@@ -1095,6 +1179,7 @@ pub fn run() {
                     &reset_item,
                     &sep2,
                     &open_item,
+                    &pill_item,
                     &test_popup_item,
                     &quit_item,
                 ],
@@ -1107,6 +1192,7 @@ pub fn run() {
                 pause_item,
                 reset_item,
                 open_item,
+                pill_item,
                 test_popup_item,
                 quit_item,
             });
@@ -1130,6 +1216,9 @@ pub fn run() {
                     }
                     "open-dashboard" => {
                         show_main_window(app);
+                    }
+                    "toggle-pill" => {
+                        let _ = toggle_floating_pill_internal(app);
                     }
                     "test-popup" => {
                         let _ = trigger_reminder_internal(app);
@@ -1183,6 +1272,29 @@ pub fn run() {
                 }
             }
 
+            // Remember dragged pill position and prevent accidental permanent close
+            if let Some(pill_win) = app.get_webview_window("pill") {
+                let pill_clone = pill_win.clone();
+                let handle_clone = handle.clone();
+                pill_win.on_window_event(move |event| match event {
+                    WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        let _ = pill_clone.hide();
+                    }
+                    WindowEvent::Moved(pos) => {
+                        if pill_clone.is_visible().unwrap_or(false) {
+                            if let Some(state) = handle_clone.try_state::<SharedState>() {
+                                if let Ok(mut core) = state.0.lock() {
+                                    core.persisted.settings.pill_position = Some((pos.x, pos.y));
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                });
+            }
+
+            sync_pill_from_snapshot(&handle, &initial_snap, true);
             spawn_background_ticker(handle);
 
             Ok(())
@@ -1206,6 +1318,8 @@ pub fn run() {
             resize_popup,
             open_dashboard,
             set_autostart,
+            toggle_floating_pill,
+            reset_pill_position,
             quit_app
         ])
         .build(tauri::generate_context!())

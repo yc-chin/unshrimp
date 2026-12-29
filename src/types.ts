@@ -55,6 +55,8 @@ export interface Settings {
   weeklyRotation: boolean;
   cheekyMode: boolean;
   autostartInitialized: boolean;
+  floatingPillEnabled: boolean;
+  pillPosition?: [number, number] | null;
 }
 
 export interface ActivePreset {
