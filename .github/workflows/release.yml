@@ -43,7 +43,7 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxss-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf libxss-dev
 
       - name: Install frontend dependencies
         run: npm ci
@@ -55,7 +55,33 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: "Unshrimp v__VERSION__"
-          releaseBody: "Cross-platform desktop installers for Unshrimp — degremlinize your spine."
+          releaseBody: |
+            ## 🦐 Download & Install Unshrimp
+
+            Pick the file for your computer from **Assets** below — no coding or setup required!
+
+            - **Windows:** Download **`Unshrimp_0.1.0_x64-setup.exe`** and double-click to install. *(If Windows shows a blue "Windows protected your PC" box, click **More info** → **Run anyway**.)*
+            - **Mac (Apple Silicon — M1/M2/M3/M4, 2020 or newer):** Download **`Unshrimp_0.1.0_aarch64.dmg`**, open it, and drag **Unshrimp** into **Applications**.
+            - **Mac (Older Intel Macs):** Download **`Unshrimp_0.1.0_x64.dmg`**, open it, and drag **Unshrimp** into **Applications**.
+            - **Linux:** Download **`.deb`** (Ubuntu/Debian) or **`.AppImage`** (universal).
+
+            See the [step-by-step installation guide](https://github.com/yc-chin/unshrimp#-download--install-no-coding-needed) for screenshots/walkthroughs of first-time open prompts.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+
+  publish-release:
+    needs: build-tauri
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Publish release with all installers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          gh release edit "v${VERSION}" --draft=false --latest

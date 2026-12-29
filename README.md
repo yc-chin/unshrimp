@@ -2,39 +2,78 @@
 
 > **Degremlinize your spine, one break at a time.**
 
-**Unshrimp** is a lightweight, 100% free, cross-platform desktop app (macOS, Windows, Linux) built with **Tauri v2 + React + TypeScript**. It runs silently in your menu bar / system tray, auto-launches at login, slides a non-focus-stealing actionable reminder into the corner of your screen when it's time to move, and helps you knock out daily micro-workout goals.
+**Unshrimp** is a free desktop app for **Windows, Mac, and Linux** that sits quietly in the background, nudges you in the corner of your screen when it's time to get up and move, and helps you track daily micro-workout goals (push-ups, squats, sit-ups, glute bridges, stretches, and your own custom exercises).
 
 ---
 
-## Features
+## ⬇️ Download & Install (No Coding Needed)
 
-- **Silent Background Execution & Auto-Launch at Login**
-  - Lives in the macOS menu bar / Windows & Linux system tray (`~15 MB` idle footprint).
-  - Closing the dashboard hides it cleanly to the tray while the Rust timer keeps ticking accurately.
-  - Native launch-at-login (`tauri-plugin-autostart`) boots silently into the tray with `--minimized` (toggleable anytime in **Settings**).
-- **Non-Focus-Stealing Actionable Corner Popup**
-  - Slides into your chosen screen corner (`Top-Left`, `Top-Right`, `Bottom-Left`, `Bottom-Right`) without hijacking your keyboard cursor.
-  - One-click **Unfold & Move** (take break), **Snooze** (customizable duration), or **Stay Prawn** (skip).
-  - Optional **Polite HR Mode** toggle in Settings for screen-sharing calls!
-- **Active Break Timer & Micro-Workout Logger**
-  - Expanding the popup starts a break timer, lets you log any configured activity (`reps` or timed `sec` holds), includes a **built-in hold countdown timer** (e.g., 30s Glute Bridge or Forearm Plank), and tracks live daily progress + 7-day streaks.
-- **Muscle Group Presets × Difficulty Tiers + Full Self-Customisation**
-  - **3 Difficulty Tiers:** Light (*Barely Sweating*), Medium (*Respectable Human*), Hard (*Desk Olympian*).
-  - **5 Muscle Group Packs:** Balanced Full-Body, Upper Body & Desk Posture, Core & Spine Stability, Lower Body & Circulation, and Office / No-Floor Mobility.
-  - Optional **Weekday Auto-Rotation** for recovery splits, plus a filterable **Exercise Library**, full inline editing, and custom activity creation.
-- **Form Cues & Verified YouTube Tutorials**
-  - Every preset exercise includes quick posture cues and a verified YouTube video link (opening in your default browser), and custom activities can store your own guide URLs.
-- **OS Idle Auto-Reset**
-  - Automatically pauses and resets the work interval if you step away from your keyboard/mouse (configurable threshold, default 5 minutes).
+You do **not** need to install any developer tools or use a terminal. Just download the installer for your computer:
+
+👉 **[Download the Latest Version of Unshrimp](https://github.com/yc-chin/unshrimp/releases/latest)**
+
+Scroll down to the **Assets** section on that page and pick the file for your system:
+
+| Your Computer | File to Download |
+| :--- | :--- |
+| **Windows 10 / 11** | `Unshrimp_*_x64-setup.exe` *(recommended)* |
+| **Mac (M1 / M2 / M3 / M4 — 2020 or newer)** | `Unshrimp_*_aarch64.dmg` |
+| **Mac (Older Intel Mac)** | `Unshrimp_*_x64.dmg` |
+| **Linux (Ubuntu / Debian)** | `Unshrimp_*_amd64.deb` |
+| **Linux (Other)** | `Unshrimp_*_amd64.AppImage` |
 
 ---
 
-## Quick Start (Local Development)
+### 🪟 Windows Installation (1 Minute)
+
+1. Download **`Unshrimp_0.1.0_x64-setup.exe`** from the [Releases page](https://github.com/yc-chin/unshrimp/releases/latest).
+2. Double-click the downloaded `.exe` file.
+3. **If you see a blue popup saying *"Windows protected your PC"*:**
+   - This is normal for free open-source apps that don't pay for a commercial Windows code-signing certificate.
+   - Click **`More info`** → click **`Run anyway`**.
+4. Click **Next → Install → Finish** (no administrator password required!).
+5. Unshrimp will open and add a tiny shrimp icon to your **system tray** (bottom-right near the clock; click the `^` arrow if hidden).
+
+---
+
+### 🍎 Mac Installation (1 Minute)
+
+1. Download **`Unshrimp_0.1.0_aarch64.dmg`** *(for M1/M2/M3/M4 Macs)* or **`Unshrimp_0.1.0_x64.dmg`** *(for older Intel Macs)* from the [Releases page](https://github.com/yc-chin/unshrimp/releases/latest).
+   - *Not sure which Mac you have?* Click the **Apple menu ()** in the top-left → **About This Mac**. If **Chip** says Apple M1/M2/M3/M4, choose `aarch64.dmg`. If **Processor** says Intel, choose `x64.dmg`.
+2. Double-click the `.dmg` file and **drag Unshrimp into your Applications folder**.
+3. Open **Unshrimp** from **Applications**.
+4. **First-time security prompt (normal for free unsigned Mac apps):**
+   - If macOS says *"Unshrimp cannot be opened because Apple cannot verify it"* (or *"unidentified developer"*):
+   - Open **System Settings → Privacy & Security**, scroll down to the **Security** section, and click **`Open Anyway`** next to Unshrimp.
+   - *(On newer macOS versions, if it says the app is "damaged" due to quarantine, open **Terminal** once and run: `xattr -cr /Applications/Unshrimp.app`, then open Unshrimp normally.)*
+5. Unshrimp will appear in your **top menu bar** with your live break countdown!
+
+---
+
+### 🐧 Linux Installation
+
+- **Ubuntu / Debian / Mint:** Download the `.deb` file and double-click it to open in Software Install (or run `sudo apt install ./Unshrimp_*.deb`).
+- **Any Linux distro:** Download the `.AppImage`, right-click → **Properties → Permissions → Allow executing file as program**, then double-click to launch.
+
+---
+
+## ✨ Everyday Tips
+
+- **Runs silently in the background:** When you click the **X** button to close the main window, Unshrimp stays running in your menu bar / system tray so your timer keeps ticking.
+- **Auto-starts when you log in:** Enabled automatically on install (and starts quietly in the tray without popping open the full window). You can turn this off anytime under **Settings → Launch at Login**.
+- **Screen-sharing at work?** Flip **Settings → Popup Tone** from **Shrimp Roast** to **Polite HR** for completely serious reminder text.
+- **Customise your routine:** Open **Presets & Library** to pick a muscle-group pack (*Full-Body*, *Upper & Desk Posture*, *Core*, *Lower Body*, or *Office No-Floor*) and difficulty (*Light / Medium / Hard*), or edit/add your own exercises and YouTube video links under **Settings**.
+- **Built-in form guides:** Every exercise includes quick posture cues and a YouTube tutorial link right inside the break popup and goal cards.
+
+---
+
+<details>
+<summary><strong>🛠️ For Developers: Build from Source</strong></summary>
 
 ### Prerequisites
 - **Node.js 20+** and **npm**
-- **Rust toolchain** (`rustup.rs`)
-- Platform-specific Tauri v2 prerequisites:
+- **Rust toolchain** ([rustup.rs](https://rustup.rs))
+- Platform-specific Tauri v2 dependencies:
   - **macOS:** Xcode Command Line Tools (`xcode-select --install`)
   - **Windows:** Microsoft C++ Build Tools + WebView2 (preinstalled on Windows 10/11)
   - **Linux (Ubuntu/Debian):**
@@ -42,20 +81,13 @@
     sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf libxss-dev
     ```
 
-### Run in Dev Mode
+### Run & Package
 ```bash
+git clone https://github.com/yc-chin/unshrimp.git
+cd unshrimp
 npm install
-npm run tauri dev
+npm run tauri dev    # Run live desktop app + system tray
+npm run tauri build  # Build native installer in src-tauri/target/release/bundle/
 ```
 
-### Build a Native Desktop Installer
-```bash
-npm run tauri build
-```
-Installers are output to `src-tauri/target/release/bundle/`:
-- **macOS:** `.dmg` / `.app`
-- **Windows:** `.msi` / `.exe` (NSIS)
-- **Linux:** `.AppImage` / `.deb`
-
-### Free Automated Cross-Platform Releases
-Push a version tag (e.g., `git tag v0.1.0 && git push --tags`) or run **Actions → Build Cross-Platform Installers** on GitHub to automatically compile installers for macOS (Apple Silicon & Intel), Windows, and Linux.
+</details>
