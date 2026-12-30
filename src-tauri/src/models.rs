@@ -9,6 +9,14 @@ pub enum MuscleGroup {
     Posture,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ActivityCategory {
+    #[default]
+    Strength,
+    Mobility,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Unit {
@@ -49,6 +57,8 @@ pub struct Exercise {
     pub id: String,
     pub name: String,
     pub muscle_group: MuscleGroup,
+    #[serde(default)]
+    pub category: ActivityCategory,
     pub muscles: String,
     pub unit: Unit,
     pub per_break: u32,
@@ -57,6 +67,16 @@ pub struct Exercise {
     pub video_url: String,
     pub video_title: String,
     pub cues: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DayWorkoutConfig {
+    pub label: String,
+    #[serde(default)]
+    pub pack_id: Option<String>,
+    pub difficulty: Difficulty,
+    pub exercises: Vec<Exercise>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -102,6 +122,8 @@ pub struct Settings {
     pub floating_pill_enabled: bool,
     #[serde(default)]
     pub pill_position: Option<(i32, i32)>,
+    #[serde(default)]
+    pub onboarding_completed: bool,
 }
 
 impl Default for Settings {
@@ -118,6 +140,7 @@ impl Default for Settings {
             autostart_initialized: false,
             floating_pill_enabled: true,
             pill_position: None,
+            onboarding_completed: false,
         }
     }
 }
@@ -163,6 +186,10 @@ pub struct PersistedState {
     pub history: HashMap<String, DayRecord>,
     #[serde(default)]
     pub timer: Option<PersistedTimer>,
+    #[serde(default)]
+    pub weekly_schedule: HashMap<String, DayWorkoutConfig>,
+    #[serde(default)]
+    pub active_rotation_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -182,6 +209,9 @@ pub struct RuntimeSnapshot {
     pub settings: Settings,
     pub active_preset: ActivePreset,
     pub exercises: Vec<Exercise>,
+    pub weekly_schedule: HashMap<String, DayWorkoutConfig>,
+    pub active_rotation_id: Option<String>,
+    pub today_weekday: String,
     pub today: DayRecord,
     pub recent_days: Vec<DaySummary>,
     pub streak_days: u32,

@@ -1,9 +1,18 @@
-import type { Difficulty, Exercise, MuscleGroup, Unit } from "../types";
+import type {
+  ActivityCategory,
+  DayWorkoutConfig,
+  Difficulty,
+  Exercise,
+  MuscleGroup,
+  Unit,
+  WeekdayKey,
+} from "../types";
 
 export interface LibraryExercise {
   id: string;
   name: string;
   muscleGroup: MuscleGroup;
+  category: ActivityCategory;
   muscles: string;
   unit: Unit;
   colorKey: string;
@@ -16,6 +25,7 @@ export interface LibraryExercise {
 export interface PresetPack {
   id: string;
   name: string;
+  category: ActivityCategory;
   cheekySubtitle: string;
   politeSubtitle: string;
   badge: string;
@@ -29,6 +39,15 @@ export interface PresetPack {
   }>;
 }
 
+export interface RotationTemplate {
+  id: string;
+  name: string;
+  cheekyTagline: string;
+  politeTagline: string;
+  description: string;
+  days: Record<WeekdayKey, string>;
+}
+
 export interface DifficultyMeta {
   id: Difficulty;
   name: string;
@@ -36,6 +55,16 @@ export interface DifficultyMeta {
   politeTagline: string;
   summary: string;
 }
+
+export const WEEKDAYS: WeekdayKey[] = [
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
+  "Sun",
+];
 
 export const MUSCLE_GROUPS: MuscleGroup[] = [
   "Upper",
@@ -85,10 +114,12 @@ export const DIFFICULTY_TIERS: DifficultyMeta[] = [
 ];
 
 export const EXERCISE_LIBRARY: Record<string, LibraryExercise> = {
+  // ===== STRENGTH & RESISTANCE =====
   pushups: {
     id: "pushups",
     name: "Push-ups",
     muscleGroup: "Upper",
+    category: "strength",
     muscles: "Chest, Triceps, Front Delts",
     unit: "reps",
     colorKey: "coral",
@@ -109,6 +140,7 @@ export const EXERCISE_LIBRARY: Record<string, LibraryExercise> = {
     id: "squats",
     name: "Bodyweight Squats",
     muscleGroup: "Lower",
+    category: "strength",
     muscles: "Quads, Glutes, Hips",
     unit: "reps",
     colorKey: "emerald",
@@ -129,6 +161,7 @@ export const EXERCISE_LIBRARY: Record<string, LibraryExercise> = {
     id: "situps",
     name: "Sit-ups",
     muscleGroup: "Core",
+    category: "strength",
     muscles: "Upper & Mid Abs, Hip Flexors",
     unit: "reps",
     colorKey: "sky",
@@ -149,6 +182,7 @@ export const EXERCISE_LIBRARY: Record<string, LibraryExercise> = {
     id: "bridge",
     name: "Glute Bridge Hold",
     muscleGroup: "Posture",
+    category: "strength",
     muscles: "Glutes, Hamstrings, Lower Back",
     unit: "sec",
     colorKey: "violet",
@@ -169,6 +203,7 @@ export const EXERCISE_LIBRARY: Record<string, LibraryExercise> = {
     id: "chair_dips",
     name: "Chair / Bench Dips",
     muscleGroup: "Upper",
+    category: "strength",
     muscles: "Triceps, Front Shoulders",
     unit: "reps",
     colorKey: "amber",
@@ -189,6 +224,7 @@ export const EXERCISE_LIBRARY: Record<string, LibraryExercise> = {
     id: "superman",
     name: "Superman Hold",
     muscleGroup: "Posture",
+    category: "strength",
     muscles: "Upper & Lower Back, Glutes",
     unit: "sec",
     colorKey: "violet",
@@ -205,30 +241,11 @@ export const EXERCISE_LIBRARY: Record<string, LibraryExercise> = {
       hard: { perBreak: 45, dailyGoal: 180 },
     },
   },
-  wall_angels: {
-    id: "wall_angels",
-    name: "Wall Angels",
-    muscleGroup: "Posture",
-    muscles: "Rear Delts, Mid-Back, Shoulder Mobility",
-    unit: "reps",
-    colorKey: "teal",
-    videoUrl: "https://www.youtube.com/watch?v=1UU4VvklQ44",
-    videoTitle: "How to Perform Wall Angel for Tight Upper Back",
-    cues: [
-      "Stand with heels ~6 inches from a wall; press tailbone, mid-back, and head lightly into it.",
-      "Hold arms in a goalpost shape with elbows and backs of wrists touching the wall.",
-      "Slide arms up and down slowly without letting your ribs flare off the wall.",
-    ],
-    tiers: {
-      light: { perBreak: 10, dailyGoal: 30 },
-      medium: { perBreak: 15, dailyGoal: 45 },
-      hard: { perBreak: 20, dailyGoal: 60 },
-    },
-  },
   plank: {
     id: "plank",
     name: "Forearm Plank Hold",
     muscleGroup: "Core",
+    category: "strength",
     muscles: "Deep Transverse Core, Shoulders",
     unit: "sec",
     colorKey: "teal",
@@ -249,6 +266,7 @@ export const EXERCISE_LIBRARY: Record<string, LibraryExercise> = {
     id: "bicycle_crunches",
     name: "Bicycle Crunches",
     muscleGroup: "Core",
+    category: "strength",
     muscles: "Obliques, Lower & Upper Abs",
     unit: "reps",
     colorKey: "amber",
@@ -269,6 +287,7 @@ export const EXERCISE_LIBRARY: Record<string, LibraryExercise> = {
     id: "lunges",
     name: "Alternating Lunges",
     muscleGroup: "Lower",
+    category: "strength",
     muscles: "Quads, Glutes, Hamstrings, Balance",
     unit: "reps",
     colorKey: "teal",
@@ -289,6 +308,7 @@ export const EXERCISE_LIBRARY: Record<string, LibraryExercise> = {
     id: "wall_sit",
     name: "Wall Sit Hold",
     muscleGroup: "Lower",
+    category: "strength",
     muscles: "Quad Endurance, Glutes",
     unit: "sec",
     colorKey: "sky",
@@ -309,6 +329,7 @@ export const EXERCISE_LIBRARY: Record<string, LibraryExercise> = {
     id: "calf_raises",
     name: "Standing Calf Raises",
     muscleGroup: "Lower",
+    category: "strength",
     muscles: "Calves, Ankle Stability, Circulation",
     unit: "reps",
     colorKey: "amber",
@@ -329,6 +350,7 @@ export const EXERCISE_LIBRARY: Record<string, LibraryExercise> = {
     id: "desk_pushups",
     name: "Desk / Wall Push-ups",
     muscleGroup: "Upper",
+    category: "strength",
     muscles: "Chest, Shoulders, Triceps (Low-Sweat)",
     unit: "reps",
     colorKey: "coral",
@@ -349,6 +371,7 @@ export const EXERCISE_LIBRARY: Record<string, LibraryExercise> = {
     id: "chair_squats",
     name: "Chair Sit-to-Stands",
     muscleGroup: "Lower",
+    category: "strength",
     muscles: "Glutes, Quads (Office Friendly)",
     unit: "reps",
     colorKey: "emerald",
@@ -365,10 +388,181 @@ export const EXERCISE_LIBRARY: Record<string, LibraryExercise> = {
       hard: { perBreak: 25, dailyGoal: 100 },
     },
   },
+
+  // ===== MOBILITY & STRETCHING =====
+  shoulder_shrugs: {
+    id: "shoulder_shrugs",
+    name: "Shoulder Shrugs & Rolls",
+    muscleGroup: "Upper",
+    category: "mobility",
+    muscles: "Upper Traps, Shoulders, Neck Tension",
+    unit: "reps",
+    colorKey: "teal",
+    videoUrl: "https://www.youtube.com/watch?v=JpaYwJLzElM",
+    videoTitle: "Workstation Exercises | Neck & Shoulder Roll",
+    cues: [
+      "Sit or stand tall with arms relaxed loosely by your sides.",
+      "Lift shoulders toward your ears on an inhale, then roll them back and down slowly.",
+      "Complete half your reps rolling backward and half forward with an unclenched jaw.",
+    ],
+    tiers: {
+      light: { perBreak: 10, dailyGoal: 30 },
+      medium: { perBreak: 15, dailyGoal: 45 },
+      hard: { perBreak: 20, dailyGoal: 80 },
+    },
+  },
+  chin_tucks: {
+    id: "chin_tucks",
+    name: "Chin Tucks & Neck Reset",
+    muscleGroup: "Posture",
+    category: "mobility",
+    muscles: "Deep Neck Flexors, Tech-Neck Relief",
+    unit: "reps",
+    colorKey: "violet",
+    videoUrl: "https://www.youtube.com/watch?v=7rnlAVhAK-8",
+    videoTitle: "Chin Tucks Sitting — Ask Doctor Jo",
+    cues: [
+      "Sit tall looking straight ahead (don't tilt your chin up or down).",
+      "Gently glide your chin straight backward to make a light double chin, lengthening the back of your neck.",
+      "Hold 3–5 seconds per rep, then relax smoothly.",
+    ],
+    tiers: {
+      light: { perBreak: 8, dailyGoal: 24 },
+      medium: { perBreak: 12, dailyGoal: 36 },
+      hard: { perBreak: 15, dailyGoal: 60 },
+    },
+  },
+  wrist_stretch: {
+    id: "wrist_stretch",
+    name: "Wrist & Forearm Stretch",
+    muscleGroup: "Upper",
+    category: "mobility",
+    muscles: "Forearms, Wrist Flexors & Extensors (Typing Relief)",
+    unit: "sec",
+    colorKey: "teal",
+    videoUrl: "https://www.youtube.com/watch?v=_uINTR_7X-g",
+    videoTitle: "Wrist Extensor & Forearm Stretch",
+    cues: [
+      "Extend one arm straight ahead at shoulder height with elbow gently straight.",
+      "Use your other hand to softly bend fingers down (and then back) until you feel a mild forearm stretch.",
+      "Split the hold evenly across left and right wrists — never force into sharp pain.",
+    ],
+    tiers: {
+      light: { perBreak: 20, dailyGoal: 60 },
+      medium: { perBreak: 30, dailyGoal: 90 },
+      hard: { perBreak: 45, dailyGoal: 135 },
+    },
+  },
+  seated_twist: {
+    id: "seated_twist",
+    name: "Seated Thoracic Spine Twist",
+    muscleGroup: "Core",
+    category: "mobility",
+    muscles: "Mid-Back Rotation, Ribcage, Spine",
+    unit: "sec",
+    colorKey: "sky",
+    videoUrl: "https://www.youtube.com/watch?v=pLerj04KsHw",
+    videoTitle: "Seated Thoracic Rotation for Spine Flexibility",
+    cues: [
+      "Sit tall near the front of your chair with feet flat and hips facing forward.",
+      "Exhale as you gently rotate your upper back and ribs to one side (light hand on backrest).",
+      "Hold half the time on each side — rotate from the mid-back, not by yanking your lower back.",
+    ],
+    tiers: {
+      light: { perBreak: 20, dailyGoal: 60 },
+      medium: { perBreak: 30, dailyGoal: 90 },
+      hard: { perBreak: 45, dailyGoal: 135 },
+    },
+  },
+  seated_cat_cow: {
+    id: "seated_cat_cow",
+    name: "Seated Cat-Cow Stretch",
+    muscleGroup: "Posture",
+    category: "mobility",
+    muscles: "Full Spine Mobility, Lower Back, Chest",
+    unit: "reps",
+    colorKey: "violet",
+    videoUrl: "https://www.youtube.com/watch?v=7Tnyx5hkFwA",
+    videoTitle: "Seated Cat Cow Exercise: Great Computer Break",
+    cues: [
+      "Sit tall away from the backrest with hands resting on your knees.",
+      "Inhale: lift chest forward, roll shoulders back, and gently arch your upper back (Cow).",
+      "Exhale: tuck chin slightly and round your spine smoothly toward the backrest (Cat).",
+    ],
+    tiers: {
+      light: { perBreak: 8, dailyGoal: 24 },
+      medium: { perBreak: 12, dailyGoal: 36 },
+      hard: { perBreak: 16, dailyGoal: 64 },
+    },
+  },
+  figure4_stretch: {
+    id: "figure4_stretch",
+    name: "Seated Figure-4 Glute Stretch",
+    muscleGroup: "Lower",
+    category: "mobility",
+    muscles: "Glutes, Piriformis, Outer Hips",
+    unit: "sec",
+    colorKey: "emerald",
+    videoUrl: "https://www.youtube.com/watch?v=2E8WWX4cOc4",
+    videoTitle: "Seated Figure Four Stretch for Piriformis",
+    cues: [
+      "Sit upright in your chair and rest one ankle across the opposite knee (making a '4').",
+      "Keep your spine tall and hinge gently forward at the hips until you feel a deep glute stretch.",
+      "Switch sides halfway through the timer and breathe into tight hips.",
+    ],
+    tiers: {
+      light: { perBreak: 20, dailyGoal: 60 },
+      medium: { perBreak: 30, dailyGoal: 90 },
+      hard: { perBreak: 45, dailyGoal: 135 },
+    },
+  },
+  hip_flexor_stretch: {
+    id: "hip_flexor_stretch",
+    name: "Standing Hip Flexor Stretch",
+    muscleGroup: "Lower",
+    category: "mobility",
+    muscles: "Hip Flexors, Psoas, Front Thighs",
+    unit: "sec",
+    colorKey: "sky",
+    videoUrl: "https://www.youtube.com/watch?v=tsGPYSQbZx4",
+    videoTitle: "Hip Flexor Stretch Lunge Position — Ask Doctor Jo",
+    cues: [
+      "Take a split-stance step back behind your chair (rest one hand on desk for balance).",
+      "Tuck your tailbone slightly under and squeeze the back glute to open the front of that hip.",
+      "Hold upright (avoid arching your lower back), switching sides halfway through.",
+    ],
+    tiers: {
+      light: { perBreak: 20, dailyGoal: 60 },
+      medium: { perBreak: 30, dailyGoal: 90 },
+      hard: { perBreak: 45, dailyGoal: 135 },
+    },
+  },
+  wall_angels: {
+    id: "wall_angels",
+    name: "Wall Angels",
+    muscleGroup: "Posture",
+    category: "mobility",
+    muscles: "Rear Delts, Mid-Back, Shoulder Mobility",
+    unit: "reps",
+    colorKey: "teal",
+    videoUrl: "https://www.youtube.com/watch?v=1UU4VvklQ44",
+    videoTitle: "How to Perform Wall Angel for Tight Upper Back",
+    cues: [
+      "Stand with heels ~6 inches from a wall; press tailbone, mid-back, and head lightly into it.",
+      "Hold arms in a goalpost shape with elbows and backs of wrists touching the wall.",
+      "Slide arms up and down slowly without letting your ribs flare off the wall.",
+    ],
+    tiers: {
+      light: { perBreak: 10, dailyGoal: 30 },
+      medium: { perBreak: 15, dailyGoal: 45 },
+      hard: { perBreak: 20, dailyGoal: 60 },
+    },
+  },
   doorway_stretch: {
     id: "doorway_stretch",
     name: "Doorway Chest Stretch",
     muscleGroup: "Posture",
+    category: "mobility",
     muscles: "Pecs, Front Shoulders, Desk Posture",
     unit: "sec",
     colorKey: "violet",
@@ -388,12 +582,14 @@ export const EXERCISE_LIBRARY: Record<string, LibraryExercise> = {
 };
 
 export const PRESET_PACKS: PresetPack[] = [
+  // Strength & Resistance
   {
     id: "balanced",
     name: "Balanced Full-Body",
+    category: "strength",
     cheekySubtitle: "The Anti-Prawn Protocol",
     politeSubtitle: "Recommended Default",
-    badge: "Default",
+    badge: "Strength",
     description:
       "Even mix of upper push, legs, core, and posterior-chain activation across the workday.",
     groups: ["Upper", "Lower", "Core", "Posture"],
@@ -407,9 +603,10 @@ export const PRESET_PACKS: PresetPack[] = [
   {
     id: "upper_posture",
     name: "Upper Body & Desk Posture",
+    category: "strength",
     cheekySubtitle: "Evict the Quasimodo",
     politeSubtitle: "Posture & Upper Push",
-    badge: "Anti-Hunch",
+    badge: "Strength",
     description:
       "Builds upper-body pressing strength while counteracting rounded shoulders and tech neck.",
     groups: ["Upper", "Posture"],
@@ -426,9 +623,10 @@ export const PRESET_PACKS: PresetPack[] = [
   {
     id: "core_spine",
     name: "Core & Spine Stability",
+    category: "strength",
     cheekySubtitle: "Six-Pack Under a Button-Down",
     politeSubtitle: "Back-Friendly Core",
-    badge: "Spine Care",
+    badge: "Strength",
     description:
       "Strengthens deep trunk stabilizers, obliques, and glutes to support long desk sessions.",
     groups: ["Core", "Posture"],
@@ -442,9 +640,10 @@ export const PRESET_PACKS: PresetPack[] = [
   {
     id: "lower_circulation",
     name: "Lower Body & Circulation",
+    category: "strength",
     cheekySubtitle: "Proof of Leg Ownership",
     politeSubtitle: "Standing Leg Flow",
-    badge: "No Floor",
+    badge: "Strength",
     description:
       "Wakes up tight hips and sluggish legs with standing movements — no floor mat required.",
     groups: ["Lower"],
@@ -460,12 +659,13 @@ export const PRESET_PACKS: PresetPack[] = [
   },
   {
     id: "office_mobility",
-    name: "Office / No-Floor Mobility",
+    name: "Office / No-Floor Strength",
+    category: "strength",
     cheekySubtitle: "Zero Floor, Plausible Deniability",
     politeSubtitle: "Low-Sweat Office",
     badge: "Low-Sweat",
     description:
-      "Work-clothes friendly routine using just a desk, chair, and doorway — zero floor contact.",
+      "Work-clothes friendly strength routine using just a desk, chair, and doorway — zero floor contact.",
     groups: ["Upper", "Lower", "Posture"],
     items: [
       { libId: "desk_pushups" },
@@ -477,16 +677,113 @@ export const PRESET_PACKS: PresetPack[] = [
       { libId: "doorway_stretch" },
     ],
   },
+
+  // Mobility & Stretch
+  {
+    id: "desk_mobility",
+    name: "Desk Mobility & Full-Body Stretch",
+    category: "mobility",
+    cheekySubtitle: "WD-40 For Your Skeleton",
+    politeSubtitle: "Gentle Mobility Flow",
+    badge: "Mobility",
+    description:
+      "Zero-sweat shoulder shrugs, chin tucks, spine twists, and chest opening to melt desk stiffness.",
+    groups: ["Upper", "Core", "Posture"],
+    items: [
+      { libId: "shoulder_shrugs" },
+      { libId: "chin_tucks" },
+      { libId: "seated_twist" },
+      { libId: "doorway_stretch" },
+    ],
+  },
+  {
+    id: "neck_wrist_relief",
+    name: "Neck, Wrist & Hip Desk Relief",
+    category: "mobility",
+    cheekySubtitle: "Anti-Carpal-Tunnel Rehab",
+    politeSubtitle: "Typing & Sitting Relief",
+    badge: "Mobility",
+    description:
+      "Targeted stretches for heavy keyboard & chair days — wrists, spine cat-cow, tight glutes, and hip flexors.",
+    groups: ["Upper", "Lower", "Posture"],
+    items: [
+      { libId: "wrist_stretch" },
+      { libId: "seated_cat_cow" },
+      { libId: "figure4_stretch" },
+      { libId: "hip_flexor_stretch" },
+    ],
+  },
 ];
 
-export const WEEKLY_SPLIT = [
-  { day: "Mon", packId: "upper_posture" },
-  { day: "Tue", packId: "lower_circulation" },
-  { day: "Wed", packId: "core_spine" },
-  { day: "Thu", packId: "upper_posture" },
-  { day: "Fri", packId: "lower_circulation" },
-  { day: "Sat", packId: "balanced" },
-  { day: "Sun", packId: "office_mobility" },
+export const ROTATION_TEMPLATES: RotationTemplate[] = [
+  {
+    id: "strength_recovery",
+    name: "Strength & Recovery Split",
+    cheekyTagline: "Lift Heavy, Un-Creak Midweek",
+    politeTagline: "Recommended Default",
+    description:
+      "Alternates upper, lower, core, and full-body strength with midweek and weekend mobility recovery.",
+    days: {
+      Mon: "upper_posture",
+      Tue: "lower_circulation",
+      Wed: "desk_mobility",
+      Thu: "core_spine",
+      Fri: "balanced",
+      Sat: "neck_wrist_relief",
+      Sun: "desk_mobility",
+    },
+  },
+  {
+    id: "alternating_mix",
+    name: "Strength + Stretch Alternating",
+    cheekyTagline: "One Day Spicy, One Day Bendy",
+    politeTagline: "Every-Other-Day Recovery",
+    description:
+      "Alternates strength days (Mon/Wed/Fri) with pure mobility & desk-relief stretches (Tue/Thu/Weekend).",
+    days: {
+      Mon: "balanced",
+      Tue: "desk_mobility",
+      Wed: "upper_posture",
+      Thu: "neck_wrist_relief",
+      Fri: "lower_circulation",
+      Sat: "desk_mobility",
+      Sun: "neck_wrist_relief",
+    },
+  },
+  {
+    id: "office_zero_sweat",
+    name: "Zero-Sweat Office Week",
+    cheekyTagline: "Button-Down Approved",
+    politeTagline: "No-Floor All Week",
+    description:
+      "Standing/desk-friendly resistance paired with seated stretches — never touch the office carpet.",
+    days: {
+      Mon: "office_mobility",
+      Tue: "desk_mobility",
+      Wed: "office_mobility",
+      Thu: "neck_wrist_relief",
+      Fri: "office_mobility",
+      Sat: "balanced",
+      Sun: "desk_mobility",
+    },
+  },
+  {
+    id: "pure_mobility",
+    name: "Pure Mobility & Anti-Stiffness",
+    cheekyTagline: "Maximum Limber Noodle",
+    politeTagline: "Stretch-First Routine",
+    description:
+      "Gentle daily stretching and joint mobility for shoulders, neck, wrists, spine, and hips.",
+    days: {
+      Mon: "desk_mobility",
+      Tue: "neck_wrist_relief",
+      Wed: "desk_mobility",
+      Thu: "neck_wrist_relief",
+      Fri: "desk_mobility",
+      Sat: "office_mobility",
+      Sun: "desk_mobility",
+    },
+  },
 ];
 
 export const ABSURD_NEWS_TICKER = [
@@ -617,6 +914,7 @@ export function buildExerciseFromLib(
     id: lib.id,
     name: lib.name,
     muscleGroup: lib.muscleGroup,
+    category: lib.category,
     muscles: lib.muscles,
     unit: lib.unit,
     perBreak: cfg.perBreak,
@@ -636,6 +934,33 @@ export function buildPackExercises(
   return pack.items.map((item) =>
     buildExerciseFromLib(item.libId, difficulty, item.overrides),
   );
+}
+
+export function buildDayConfig(
+  packId: string,
+  difficulty: Difficulty,
+): DayWorkoutConfig {
+  const pack = PRESET_PACKS.find((p) => p.id === packId) ?? PRESET_PACKS[0];
+  return {
+    label: pack.name,
+    packId: pack.id,
+    difficulty,
+    exercises: buildPackExercises(pack.id, difficulty),
+  };
+}
+
+export function buildRotationSchedule(
+  templateId: string,
+  difficulty: Difficulty,
+): Record<WeekdayKey, DayWorkoutConfig> {
+  const tpl =
+    ROTATION_TEMPLATES.find((t) => t.id === templateId) ??
+    ROTATION_TEMPLATES[0];
+  const out = {} as Record<WeekdayKey, DayWorkoutConfig>;
+  for (const day of WEEKDAYS) {
+    out[day] = buildDayConfig(tpl.days[day], difficulty);
+  }
+  return out;
 }
 
 export function getExerciseVideoUrl(ex: {

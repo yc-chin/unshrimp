@@ -61,11 +61,13 @@ Scroll down to the **Assets** section on that page and pick the file for your sy
 
 ## ✨ Everyday Tips
 
-- **Runs silently in the background:** When you click the **X** button to close the main window, Unshrimp stays running in your menu bar / system tray so your timer keeps ticking.
-- **Auto-starts when you log in:** Enabled automatically on install (and starts quietly in the tray without popping open the full window). You can turn this off anytime under **Settings → Launch at Login**.
-- **Screen-sharing at work?** Flip **Settings → Popup Tone** from **Shrimp Roast** to **Polite HR** for completely serious reminder text.
-- **Customise your routine:** Open **Presets & Library** to pick a muscle-group pack (*Full-Body*, *Upper & Desk Posture*, *Core*, *Lower Body*, or *Office No-Floor*) and difficulty (*Light / Medium / Hard*), or edit/add your own exercises and YouTube video links under **Settings**.
-- **Built-in form guides:** Every exercise includes quick posture cues and a YouTube tutorial link right inside the break popup and goal cards.
+- **4-Step Quick Setup Wizard:** On first launch, Unshrimp guides you through choosing your vibe (*Unhinged Shrimp* or *Polite HR*), break & snooze lengths, workout style, popup corner, and always-visible mini timer pill. You can re-run it anytime under **Settings → Run Wizard**.
+- **Strength or Mobility & Stretch — plus Custom Weekly Schedules:** Open **Presets & Library** to choose between **Strength & Resistance** packs or gentle **Mobility & Stretch** packs (*Desk Mobility & Stretch*, *Neck, Shoulders & Wrists Relief*), pick a recommended weekly rotation, or customize every weekday (**Mon–Sun**) individually.
+- **Mini Floating Timer Pill:** Keep your live countdown, progress ring, and daily `%` always visible on screen (especially handy on Windows). Drag it anywhere, or hide/show it anytime in **Settings** or the system tray menu.
+- **Runs silently in the background:** When you click the **X** button to close the main window, Unshrimp stays running in your menu bar / system tray and remembers your timer across restarts.
+- **Auto-starts when you log in:** Enabled automatically on install (and starts quietly in the tray without popping open the full window). Toggle anytime under **Settings → Launch at Login**.
+- **Screen-sharing at work?** Tap **Boss Mode** in the top bar to switch instantly to **Polite HR Mode** with completely serious copy.
+- **Built-in form guides:** Every exercise includes quick posture cues and a YouTube tutorial link right inside the break popup, weekly planner, and goal cards.
 
 ---
 

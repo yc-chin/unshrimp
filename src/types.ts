@@ -1,6 +1,8 @@
 export type MuscleGroup = "Upper" | "Core" | "Lower" | "Posture";
+export type ActivityCategory = "strength" | "mobility";
 export type Unit = "reps" | "sec";
 export type Difficulty = "light" | "medium" | "hard";
+export type WeekdayKey = "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat" | "Sun";
 export type PopupCorner =
   | "bottom-right"
   | "top-right"
@@ -17,6 +19,7 @@ export interface Exercise {
   id: string;
   name: string;
   muscleGroup: MuscleGroup;
+  category: ActivityCategory;
   muscles: string;
   unit: Unit;
   perBreak: number;
@@ -25,6 +28,13 @@ export interface Exercise {
   videoUrl: string;
   videoTitle: string;
   cues: string[];
+}
+
+export interface DayWorkoutConfig {
+  label: string;
+  packId?: string | null;
+  difficulty: Difficulty;
+  exercises: Exercise[];
 }
 
 export interface ActivityLog {
@@ -57,6 +67,7 @@ export interface Settings {
   autostartInitialized: boolean;
   floatingPillEnabled: boolean;
   pillPosition?: [number, number] | null;
+  onboardingCompleted: boolean;
 }
 
 export interface ActivePreset {
@@ -79,6 +90,9 @@ export interface RuntimeSnapshot {
   settings: Settings;
   activePreset: ActivePreset;
   exercises: Exercise[];
+  weeklySchedule: Record<string, DayWorkoutConfig>;
+  activeRotationId: string | null;
+  todayWeekday: WeekdayKey;
   today: DayRecord;
   recentDays: DaySummary[];
   streakDays: number;

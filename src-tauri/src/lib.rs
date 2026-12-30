@@ -4,8 +4,8 @@ mod presets;
 
 use chrono::{Datelike, Duration, Local};
 use models::{
-    ActivePreset, ActivityLog, DayRecord, DaySummary, Difficulty, Exercise, PersistedState,
-    PersistedTimer, RuntimeSnapshot, Settings, TimerMode,
+    ActivePreset, ActivityLog, DayRecord, DaySummary, DayWorkoutConfig, Difficulty, Exercise,
+    PersistedState, PersistedTimer, RuntimeSnapshot, Settings, TimerMode,
 };
 use std::collections::HashMap;
 use std::fs;
@@ -137,10 +137,32 @@ fn restore_timer(
     }
 }
 
+fn ensure_weekly_schedule_populated(state: &mut PersistedState) -> bool {
+    let mut changed = false;
+    let template_id = state
+        .active_rotation_id
+        .as_deref()
+        .unwrap_or("strength_recovery");
+    let defaults = presets::build_rotation_schedule(template_id, &state.active_preset.difficulty);
+    for day in presets::WEEKDAYS {
+        if !state.weekly_schedule.contains_key(day) {
+            if let Some(cfg) = defaults.get(day) {
+                state.weekly_schedule.insert(day.to_string(), cfg.clone());
+                changed = true;
+            }
+        }
+    }
+    if state.active_rotation_id.is_none() && changed {
+        state.active_rotation_id = Some(template_id.to_string());
+    }
+    changed
+}
+
 fn load_persisted(path: &Path) -> PersistedState {
     if let Ok(raw) = fs::read_to_string(path) {
-        if let Ok(parsed) = serde_json::from_str::<PersistedState>(&raw) {
+        if let Ok(mut parsed) = serde_json::from_str::<PersistedState>(&raw) {
             if !parsed.exercises.is_empty() {
+                ensure_weekly_schedule_populated(&mut parsed);
                 return parsed;
             }
         }
@@ -149,6 +171,8 @@ fn load_persisted(path: &Path) -> PersistedState {
     let settings = Settings::default();
     let active_preset = ActivePreset::default();
     let exercises = presets::build_pack_exercises(&active_preset.pack_id, &active_preset.difficulty);
+    let weekly_schedule =
+        presets::build_rotation_schedule("strength_recovery", &active_preset.difficulty);
     let mut history = HashMap::new();
     let today = today_key();
     history.insert(
@@ -165,6 +189,8 @@ fn load_persisted(path: &Path) -> PersistedState {
         exercises,
         history,
         timer: None,
+        weekly_schedule,
+        active_rotation_id: Some("strength_recovery".to_string()),
     }
 }
 
@@ -231,9 +257,26 @@ impl AppCore {
         save_persisted(&self.storage_path, &self.persisted);
     }
 
+    fn apply_today_scheduled_workout(&mut self, today: &str) {
+        let wd = presets::weekday_key(Local::now().weekday());
+        if let Some(day_cfg) = self.persisted.weekly_schedule.get(wd).cloned() {
+            if !day_cfg.exercises.is_empty() {
+                self.persisted.exercises = day_cfg.exercises;
+                self.persisted.active_preset = ActivePreset {
+                    pack_id: day_cfg
+                        .pack_id
+                        .unwrap_or_else(|| "custom".to_string()),
+                    difficulty: day_cfg.difficulty,
+                    customized: false,
+                    last_rotation_date: Some(today.to_string()),
+                };
+            }
+        }
+    }
+
     fn ensure_today_and_rotation(&mut self) -> bool {
         let today = today_key();
-        let mut changed = false;
+        let mut changed = ensure_weekly_schedule_populated(&mut self.persisted);
 
         if !self.persisted.history.contains_key(&today) {
             self.persisted.history.insert(
@@ -249,12 +292,7 @@ impl AppCore {
         if self.persisted.settings.weekly_rotation
             && self.persisted.active_preset.last_rotation_date.as_deref() != Some(today.as_str())
         {
-            let pack_id = presets::weekday_pack_id(Local::now().weekday());
-            self.persisted.exercises =
-                presets::build_pack_exercises(pack_id, &self.persisted.active_preset.difficulty);
-            self.persisted.active_preset.pack_id = pack_id.to_string();
-            self.persisted.active_preset.customized = false;
-            self.persisted.active_preset.last_rotation_date = Some(today);
+            self.apply_today_scheduled_workout(&today);
             changed = true;
         }
 
@@ -267,6 +305,7 @@ impl AppCore {
     fn snapshot(&mut self, app: &AppHandle) -> RuntimeSnapshot {
         self.ensure_today_and_rotation();
         let today_str = today_key();
+        let today_weekday = presets::weekday_key(Local::now().weekday()).to_string();
         let today_rec = self
             .persisted
             .history
@@ -333,6 +372,9 @@ impl AppCore {
             settings: self.persisted.settings.clone(),
             active_preset: self.persisted.active_preset.clone(),
             exercises: self.persisted.exercises.clone(),
+            weekly_schedule: self.persisted.weekly_schedule.clone(),
+            active_rotation_id: self.persisted.active_rotation_id.clone(),
+            today_weekday,
             today: today_rec,
             recent_days,
             streak_days,
@@ -854,11 +896,26 @@ fn save_exercises(
     }
     let snap = {
         let mut core = state.0.lock().unwrap();
-        core.persisted.exercises = exercises;
+        core.persisted.exercises = exercises.clone();
         if let Some(preset) = active_preset {
             core.persisted.active_preset = preset;
         } else {
             core.persisted.active_preset.customized = true;
+        }
+        // Keep today's weekly schedule slot in sync if weekly rotation is active
+        if core.persisted.settings.weekly_rotation {
+            let wd = presets::weekday_key(Local::now().weekday()).to_string();
+            let diff = core.persisted.active_preset.difficulty.clone();
+            core.persisted.weekly_schedule.insert(
+                wd.clone(),
+                DayWorkoutConfig {
+                    label: format!("Custom {}", wd),
+                    pack_id: None,
+                    difficulty: diff,
+                    exercises,
+                },
+            );
+            core.persisted.active_rotation_id = None;
         }
         core.persist_now();
         core.snapshot(&app)
@@ -886,6 +943,7 @@ fn apply_preset(
             }
             core.persisted.active_preset.customized = true;
         } else {
+            core.persisted.settings.weekly_rotation = false;
             core.persisted.exercises = pack_exercises;
             core.persisted.active_preset = ActivePreset {
                 pack_id,
@@ -897,6 +955,120 @@ fn apply_preset(
         core.persist_now();
         core.snapshot(&app)
     };
+    broadcast_state(&app, &snap);
+    snap
+}
+
+#[tauri::command]
+fn apply_rotation_template(
+    app: AppHandle,
+    state: State<'_, SharedState>,
+    template_id: String,
+    difficulty: Difficulty,
+) -> RuntimeSnapshot {
+    let snap = {
+        let mut core = state.0.lock().unwrap();
+        core.persisted.weekly_schedule =
+            presets::build_rotation_schedule(&template_id, &difficulty);
+        core.persisted.active_rotation_id = Some(template_id);
+        core.persisted.settings.weekly_rotation = true;
+        let today = today_key();
+        core.apply_today_scheduled_workout(&today);
+        core.persist_now();
+        core.snapshot(&app)
+    };
+    broadcast_state(&app, &snap);
+    snap
+}
+
+#[tauri::command]
+fn save_day_schedule(
+    app: AppHandle,
+    state: State<'_, SharedState>,
+    day: String,
+    config: DayWorkoutConfig,
+) -> Result<RuntimeSnapshot, String> {
+    if !presets::WEEKDAYS.contains(&day.as_str()) {
+        return Err(format!("Invalid weekday: {}", day));
+    }
+    if config.exercises.is_empty() {
+        return Err("Keep at least one activity configured for this day".to_string());
+    }
+    let snap = {
+        let mut core = state.0.lock().unwrap();
+        core.persisted.weekly_schedule.insert(day.clone(), config);
+        core.persisted.active_rotation_id = None;
+        core.persisted.settings.weekly_rotation = true;
+        let today_wd = presets::weekday_key(Local::now().weekday());
+        if day == today_wd {
+            let today = today_key();
+            core.apply_today_scheduled_workout(&today);
+        }
+        core.persist_now();
+        core.snapshot(&app)
+    };
+    broadcast_state(&app, &snap);
+    Ok(snap)
+}
+
+#[tauri::command]
+fn complete_onboarding(
+    app: AppHandle,
+    state: State<'_, SharedState>,
+    settings: Settings,
+    autostart_enabled: bool,
+    setup_mode: String,
+    pack_id: Option<String>,
+    rotation_template_id: Option<String>,
+    difficulty: Difficulty,
+) -> RuntimeSnapshot {
+    let manager = app.autolaunch();
+    if autostart_enabled {
+        let _ = manager.enable();
+    } else {
+        let _ = manager.disable();
+    }
+
+    let snap = {
+        let mut core = state.0.lock().unwrap();
+        let mut next = settings;
+        next.work_interval_min = next.work_interval_min.clamp(1, 180);
+        next.snooze_min = next.snooze_min.clamp(1, 120);
+        next.idle_threshold_min = next.idle_threshold_min.clamp(1, 60);
+        next.autostart_initialized = true;
+        next.onboarding_completed = true;
+        next.pill_position = None;
+
+        if setup_mode == "weekly" {
+            next.weekly_rotation = true;
+            let tpl = rotation_template_id.unwrap_or_else(|| "strength_recovery".to_string());
+            core.persisted.weekly_schedule = presets::build_rotation_schedule(&tpl, &difficulty);
+            core.persisted.active_rotation_id = Some(tpl);
+            core.persisted.settings = next;
+            let today = today_key();
+            core.apply_today_scheduled_workout(&today);
+        } else {
+            next.weekly_rotation = false;
+            let pid = pack_id.unwrap_or_else(|| "balanced".to_string());
+            core.persisted.exercises = presets::build_pack_exercises(&pid, &difficulty);
+            core.persisted.active_preset = ActivePreset {
+                pack_id: pid,
+                difficulty,
+                customized: false,
+                last_rotation_date: Some(today_key()),
+            };
+            core.persisted.settings = next;
+        }
+
+        // Start a fresh countdown matching the newly configured break interval
+        core.mode = TimerMode::Working;
+        core.break_elapsed_seconds = 0;
+        core.seconds_remaining = core.persisted.settings.work_interval_min * 60;
+        core.persist_now();
+        core.snapshot(&app)
+    };
+
+    sync_pill_from_snapshot(&app, &snap, true);
     broadcast_state(&app, &snap);
     snap
 }
@@ -1315,6 +1487,9 @@ pub fn run() {
             update_settings,
             save_exercises,
             apply_preset,
+            apply_rotation_template,
+            save_day_schedule,
+            complete_onboarding,
             resize_popup,
             open_dashboard,
             set_autostart,
@@ -1345,7 +1520,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::Unit;
+    use crate::models::{ActivityCategory, Unit};
 
     #[test]
     fn preset_packs_scale_across_difficulties() {
@@ -1362,6 +1537,34 @@ mod tests {
         assert!(medium
             .iter()
             .all(|e| e.video_url.starts_with("https://www.youtube.com/watch?v=")));
+    }
+
+    #[test]
+    fn mobility_packs_and_weekly_rotations_build_cleanly() {
+        let desk_mob = presets::build_pack_exercises("desk_mobility", &Difficulty::Medium);
+        let neck_wrist = presets::build_pack_exercises("neck_wrist_relief", &Difficulty::Medium);
+        assert_eq!(desk_mob.len(), 4);
+        assert_eq!(neck_wrist.len(), 4);
+        assert!(desk_mob
+            .iter()
+            .all(|e| e.category == ActivityCategory::Mobility));
+        assert!(neck_wrist
+            .iter()
+            .all(|e| e.video_url.starts_with("https://www.youtube.com/watch?v=")));
+
+        for tpl in [
+            "strength_recovery",
+            "alternating_mix",
+            "office_zero_sweat",
+            "pure_mobility",
+        ] {
+            let sched = presets::build_rotation_schedule(tpl, &Difficulty::Medium);
+            assert_eq!(sched.len(), 7);
+            for d in presets::WEEKDAYS {
+                assert!(sched.contains_key(d));
+                assert!(!sched[d].exercises.is_empty());
+            }
+        }
     }
 
     #[test]

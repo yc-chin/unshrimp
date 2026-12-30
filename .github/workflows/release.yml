@@ -66,9 +66,10 @@ jobs:
             - **Linux:** Download **`.deb`** (Ubuntu/Debian) or **`.AppImage`** (universal).
 
             ### What's New in v__VERSION__
-            - ⏱️ **Mini Floating Timer Pill (Always-On-Top & Draggable):** Keep your live break countdown, circular progress ring, and daily `%` visible at all times—especially handy on Windows! Drag it anywhere on screen (remembers its spot across restarts), click to open Spine HQ, pause in 1 click, or toggle it anytime in Settings or the system tray.
-            - 🦐 **Redesigned Office-Shrimp Mascot & Spine-o-Meter™:** Persistent break timer across restarts, live uncurling Spine-o-Meter SVG, absurd crustacean copy, and 1-click Boss Mode.
-            - 📄 **1-Page Visual Quickstart PDF:** Included in the repo (`docs/Unshrimp-Quickstart.pdf`).
+            - 🗓️ **Customisable Per-Day Weekly Schedule + Recommended Rotations:** Pick from 4 ready-made weekly rotation templates (*Strength + Mobility Recovery*, *Alternating Strength & Stretch*, *Office Zero-Sweat Split*, or *Daily Mobility & Relief*)—or click any day (**Mon–Sun**) to assign its own preset pack, difficulty, or hand-picked mix of custom exercises.
+            - 🧘 **New Mobility & Stretch Library + Packs:** Choose between **Strength & Resistance** and **Mobility & Stretch** packs (*Desk Mobility & Stretch* and *Neck, Shoulders & Wrists Relief*) with 7 new desk-friendly stretches (Shoulder Shrugs & Rolls, Chin Tucks, Wrist & Forearm Stretch, Seated Thoracic Twist, Seated Cat-Cow, Seated Figure-4 Glute Stretch, Standing Hip Flexor Stretch)—each with form cues and YouTube guides.
+            - ✨ **4-Step Initial Setup Wizard:** New users are greeted with a quick interactive walkthrough to pick their personality mode, break interval & snooze, workout focus (Strength, Mobility, or Weekly Rotation), popup corner, mini floating timer pill, audio chime, and launch-at-login. Existing users can re-run it anytime from **Settings → Run Wizard**.
+            - ⏱️ **Always-Visible Mini Floating Timer Pill & Persistent Timer:** Drag the always-on-top timer & `%` pill anywhere on screen, or toggle it anytime in Settings or the system tray.
 
             See the [step-by-step installation guide](https://github.com/yc-chin/unshrimp#-download--install-no-coding-needed) for first-time open instructions.
           releaseDraft: true

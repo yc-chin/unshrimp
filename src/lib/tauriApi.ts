@@ -1,13 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { buildPackExercises } from "../data/presets";
+import { buildPackExercises, buildRotationSchedule } from "../data/presets";
 import type {
   ActivePreset,
+  DayWorkoutConfig,
   Difficulty,
   Exercise,
   RuntimeSnapshot,
   Settings,
+  WeekdayKey,
 } from "../types";
 
 export function isTauriRuntime(): boolean {
@@ -26,6 +28,11 @@ export async function openExternalUrl(url: string): Promise<void> {
 let browserMockState: RuntimeSnapshot | null = null;
 const browserListeners = new Set<(snap: RuntimeSnapshot) => void>();
 
+function getBrowserWeekday(): WeekdayKey {
+  const days: WeekdayKey[] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  return days[new Date().getDay()];
+}
+
 function ensureBrowserMock(): RuntimeSnapshot {
   if (browserMockState) return browserMockState;
   const exercises = buildPackExercises("balanced", "medium");
@@ -43,6 +50,7 @@ function ensureBrowserMock(): RuntimeSnapshot {
       autostartInitialized: true,
       floatingPillEnabled: true,
       pillPosition: null,
+      onboardingCompleted: false,
     },
     activePreset: {
       packId: "balanced",
@@ -51,6 +59,9 @@ function ensureBrowserMock(): RuntimeSnapshot {
       lastRotationDate: today,
     },
     exercises,
+    weeklySchedule: buildRotationSchedule("strength_recovery", "medium"),
+    activeRotationId: "strength_recovery",
+    todayWeekday: getBrowserWeekday(),
     today: {
       date: today,
       logs: [],
@@ -59,7 +70,14 @@ function ensureBrowserMock(): RuntimeSnapshot {
       skipped: 0,
     },
     recentDays: [
-      { date: today, label: "Today", breaksTaken: 0, totalEntries: 0, goalPct: 0, isToday: true },
+      {
+        date: today,
+        label: "Today",
+        breaksTaken: 0,
+        totalEntries: 0,
+        goalPct: 0,
+        isToday: true,
+      },
     ],
     streakDays: 0,
     overallPct: 0,
@@ -241,9 +259,81 @@ export const api = {
       }
       s.activePreset.customized = true;
     } else {
+      s.settings.weeklyRotation = false;
       s.exercises = list;
       s.activePreset = { packId, difficulty, customized: false };
     }
+    return recalcBrowserMock(s);
+  },
+  async applyRotationTemplate(
+    templateId: string,
+    difficulty: Difficulty,
+  ): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime())
+      return invoke<RuntimeSnapshot>("apply_rotation_template", {
+        templateId,
+        difficulty,
+      });
+    const s = ensureBrowserMock();
+    s.weeklySchedule = buildRotationSchedule(templateId, difficulty);
+    s.activeRotationId = templateId;
+    s.settings.weeklyRotation = true;
+    const todayCfg = s.weeklySchedule[s.todayWeekday];
+    if (todayCfg) s.exercises = todayCfg.exercises;
+    return recalcBrowserMock(s);
+  },
+  async saveDaySchedule(
+    day: WeekdayKey,
+    config: DayWorkoutConfig,
+  ): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime())
+      return invoke<RuntimeSnapshot>("save_day_schedule", { day, config });
+    const s = ensureBrowserMock();
+    s.weeklySchedule[day] = config;
+    s.activeRotationId = null;
+    s.settings.weeklyRotation = true;
+    if (day === s.todayWeekday) {
+      s.exercises = config.exercises;
+    }
+    return recalcBrowserMock(s);
+  },
+  async completeOnboarding(params: {
+    settings: Settings;
+    autostartEnabled: boolean;
+    setupMode: "single" | "weekly";
+    packId?: string | null;
+    rotationTemplateId?: string | null;
+    difficulty: Difficulty;
+  }): Promise<RuntimeSnapshot> {
+    if (isTauriRuntime())
+      return invoke<RuntimeSnapshot>("complete_onboarding", {
+        settings: params.settings,
+        autostartEnabled: params.autostartEnabled,
+        setupMode: params.setupMode,
+        packId: params.packId ?? null,
+        rotationTemplateId: params.rotationTemplateId ?? null,
+        difficulty: params.difficulty,
+      });
+    const s = ensureBrowserMock();
+    s.settings = { ...params.settings, onboardingCompleted: true };
+    s.autostartEnabled = params.autostartEnabled;
+    if (params.setupMode === "weekly") {
+      const tpl = params.rotationTemplateId ?? "strength_recovery";
+      s.weeklySchedule = buildRotationSchedule(tpl, params.difficulty);
+      s.activeRotationId = tpl;
+      s.settings.weeklyRotation = true;
+      s.exercises = s.weeklySchedule[s.todayWeekday].exercises;
+    } else {
+      const pid = params.packId ?? "balanced";
+      s.settings.weeklyRotation = false;
+      s.exercises = buildPackExercises(pid, params.difficulty);
+      s.activePreset = {
+        packId: pid,
+        difficulty: params.difficulty,
+        customized: false,
+      };
+    }
+    s.secondsRemaining = s.settings.workIntervalMin * 60;
     return recalcBrowserMock(s);
   },
   async resizePopup(height: number): Promise<void> {

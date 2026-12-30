@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Dumbbell,
   Flame,
   Megaphone,
   Pause,
@@ -11,9 +12,11 @@ import {
   Plus,
   RotateCcw,
   Sliders,
+  Sparkles,
   Trash2,
   Volume2,
   VolumeX,
+  Wind,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
@@ -25,7 +28,6 @@ import {
   GROUP_DEFAULT_COLOR,
   MUSCLE_GROUPS,
   PRESET_PACKS,
-  WEEKLY_SPLIT,
   buildExerciseFromLib,
   buildPackExercises,
   formatAmount,
@@ -35,6 +37,7 @@ import {
 import { playChime } from "../lib/audio";
 import { api } from "../lib/tauriApi";
 import type {
+  ActivityCategory,
   Difficulty,
   Exercise,
   MuscleGroup,
@@ -43,7 +46,9 @@ import type {
   Unit,
 } from "../types";
 import { ExerciseGuideModal, type GuideTarget } from "./ExerciseGuideModal";
+import { OnboardingWizard } from "./OnboardingWizard";
 import { SpineCurvatureCard } from "./SpineCurvatureCard";
+import { WeeklySchedulePlanner } from "./WeeklySchedulePlanner";
 
 type TabId = "goals" | "presets" | "settings";
 
@@ -56,9 +61,17 @@ export function Dashboard({ snapshot }: Props) {
   const [previewTier, setPreviewTier] = useState<Difficulty>(
     snapshot.activePreset.difficulty,
   );
+  const [packCategoryFilter, setPackCategoryFilter] = useState<
+    "all" | ActivityCategory
+  >("all");
+  const [libCategoryFilter, setLibCategoryFilter] = useState<
+    "all" | ActivityCategory
+  >("all");
   const [libFilter, setLibFilter] = useState<"All" | MuscleGroup>("All");
   const [guideTarget, setGuideTarget] = useState<GuideTarget | null>(null);
   const [editingExId, setEditingExId] = useState<string | null>(null);
+  const [showWizard, setShowWizard] = useState(false);
+  const [wizardDismissed, setWizardDismissed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [tickerIdx, setTickerIdx] = useState<number>(
     () => Math.floor(Date.now() / 60000) % ABSURD_NEWS_TICKER.length,
@@ -66,6 +79,7 @@ export function Dashboard({ snapshot }: Props) {
 
   // New custom activity form state
   const [newName, setNewName] = useState("");
+  const [newCategory, setNewCategory] = useState<ActivityCategory>("strength");
   const [newGroup, setNewGroup] = useState<MuscleGroup>("Upper");
   const [newUnit, setNewUnit] = useState<Unit>("reps");
   const [newMuscles, setNewMuscles] = useState("");
@@ -102,9 +116,17 @@ export function Dashboard({ snapshot }: Props) {
   const activeTierMeta = DIFFICULTY_TIERS.find(
     (t) => t.id === snapshot.activePreset.difficulty,
   );
-  const activePlanLabel = `${activePack?.name ?? "Custom Plan"} · ${
-    activeTierMeta?.name ?? "Medium"
-  }${snapshot.activePreset.customized ? " (Custom)" : ""}`;
+  const todayScheduledSlot = snapshot.weeklySchedule[snapshot.todayWeekday];
+  const activePlanLabel = snapshot.settings.weeklyRotation
+    ? `Weekly (${snapshot.todayWeekday}): ${
+        todayScheduledSlot?.label ?? activePack?.name ?? "Custom"
+      } · ${activeTierMeta?.name ?? "Medium"}`
+    : `${activePack?.name ?? "Custom Plan"} · ${
+        activeTierMeta?.name ?? "Medium"
+      }${snapshot.activePreset.customized ? " (Custom)" : ""}`;
+
+  const wizardOpen =
+    showWizard || (!snapshot.settings.onboardingCompleted && !wizardDismissed);
 
   const patchSettings = async (partial: Partial<typeof snapshot.settings>) => {
     await api.updateSettings({ ...snapshot.settings, ...partial });
@@ -211,6 +233,7 @@ export function Dashboard({ snapshot }: Props) {
     const custom: Exercise = {
       id: `custom_${Date.now()}`,
       name: trimmed,
+      category: newCategory,
       muscleGroup: newGroup,
       muscles: newMuscles.trim() || newGroup,
       unit: newUnit,
@@ -632,9 +655,16 @@ export function Dashboard({ snapshot }: Props) {
                     >
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg-muted)] font-medium">
-                            {ex.muscleGroup}
-                          </span>
+                          <div className="flex items-center gap-1 min-w-0">
+                            <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg-muted)] font-medium">
+                              {ex.muscleGroup}
+                            </span>
+                            {ex.category === "mobility" && (
+                              <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-teal-500/15 text-teal-600 dark:text-teal-300 font-semibold">
+                                Stretch
+                              </span>
+                            )}
+                          </div>
                           <span
                             className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
                               met
@@ -831,197 +861,240 @@ export function Dashboard({ snapshot }: Props) {
                   );
                 })}
               </div>
-
-              {/* Weekly Rotation Toggle */}
-              <div className="rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] p-3 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-bold">
-                      Auto-Rotate Muscle Groups by Weekday
-                    </div>
-                    <div className="text-xs text-[var(--fg-muted)]">
-                      Automatically loads a balanced weekly split each morning
-                      at your chosen difficulty tier
-                    </div>
-                  </div>
-                  <button
-                    onClick={() =>
-                      void patchSettings({
-                        weeklyRotation: !snapshot.settings.weeklyRotation,
-                      })
-                    }
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                      snapshot.settings.weeklyRotation
-                        ? "bg-[var(--brand)] text-white"
-                        : "bg-[var(--surface)] border border-[var(--border)] text-[var(--fg-muted)]"
-                    }`}
-                  >
-                    {snapshot.settings.weeklyRotation
-                      ? "Enabled (Auto-Split)"
-                      : "Off (Single Pack)"}
-                  </button>
-                </div>
-
-                {snapshot.settings.weeklyRotation && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {WEEKLY_SPLIT.map((slot) => {
-                      const pack = PRESET_PACKS.find(
-                        (p) => p.id === slot.packId,
-                      );
-                      return (
-                        <span
-                          key={slot.day}
-                          className="px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs"
-                        >
-                          <strong>{slot.day}:</strong>{" "}
-                          <span className="text-[var(--fg-muted)]">
-                            {pack?.name.split(" ")[0]}
-                          </span>
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
             </div>
 
-            {/* Step 2: 5 Muscle Group Packs */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-              {PRESET_PACKS.map((pack) => {
-                const isCurrent =
-                  snapshot.activePreset.packId === pack.id &&
-                  snapshot.activePreset.difficulty === previewTier &&
-                  !snapshot.activePreset.customized;
-                const previewItems = buildPackExercises(pack.id, previewTier);
+            {/* Step 1B: Customizable Weekly Schedule & Recommended Rotations */}
+            <WeeklySchedulePlanner
+              snapshot={snapshot}
+              previewTier={previewTier}
+              cheeky={cheeky}
+              onOpenGuide={setGuideTarget}
+              onNotify={notify}
+            />
 
-                return (
-                  <div
-                    key={pack.id}
-                    className={`rounded-2xl bg-[var(--surface)] p-4 flex flex-col justify-between gap-3.5 ${
-                      isCurrent
-                        ? "border-2 border-[var(--brand)]"
-                        : "border border-[var(--border)]"
-                    }`}
-                  >
-                    <div className="space-y-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <h3 className="text-sm font-bold">{pack.name}</h3>
-                            <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg-muted)]">
-                              {cheeky
-                                ? pack.cheekySubtitle
-                                : pack.politeSubtitle}
-                            </span>
-                          </div>
-                          <p className="text-xs text-[var(--fg-muted)] mt-1">
-                            {pack.description}
-                          </p>
-                        </div>
-                        {isCurrent && (
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--success)] text-white font-semibold shrink-0">
-                            Active
-                          </span>
-                        )}
-                      </div>
+            {/* Step 2: Single-Day Preset Packs (Strength vs. Mobility & Stretch) */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold">
+                    Single-Day Preset Packs
+                  </h3>
+                  <p className="text-xs text-[var(--fg-muted)]">
+                    Choose between Strength &amp; Resistance or gentle Mobility
+                    &amp; Stretch packs — or click + Merge to combine them
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: "all", label: "All Packs", icon: null },
+                      {
+                        id: "strength",
+                        label: "Strength & Resistance",
+                        icon: Dumbbell,
+                      },
+                      {
+                        id: "mobility",
+                        label: "Mobility & Stretch",
+                        icon: Wind,
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const Icon = opt.icon;
+                    return (
+                      <button
+                        key={opt.id}
+                        onClick={() => setPackCategoryFilter(opt.id)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer flex items-center gap-1.5 ${
+                          packCategoryFilter === opt.id
+                            ? "bg-[var(--brand)] text-white border-[var(--brand)]"
+                            : "bg-[var(--surface)] text-[var(--fg-muted)] border-[var(--border)] hover:text-[var(--fg)]"
+                        }`}
+                      >
+                        {Icon && <Icon className="w-3.5 h-3.5" />}
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-                      <div className="flex flex-wrap gap-1.5">
-                        {pack.groups.map((g) => (
-                          <span
-                            key={g}
-                            className="text-xs px-2 py-0.5 rounded-md bg-[var(--surface-muted)] font-medium"
-                            style={{
-                              borderLeft: `3px solid ${COLOR_SWATCH[GROUP_DEFAULT_COLOR[g]]}`,
-                            }}
-                          >
-                            {g}
-                          </span>
-                        ))}
-                      </div>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                {PRESET_PACKS.filter(
+                  (pack) =>
+                    packCategoryFilter === "all" ||
+                    pack.category === packCategoryFilter,
+                ).map((pack) => {
+                  const isCurrent =
+                    !snapshot.settings.weeklyRotation &&
+                    snapshot.activePreset.packId === pack.id &&
+                    snapshot.activePreset.difficulty === previewTier &&
+                    !snapshot.activePreset.customized;
+                  const previewItems = buildPackExercises(pack.id, previewTier);
 
-                      <div className="rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] divide-y divide-[var(--border)]">
-                        {previewItems.map((ex) => (
-                          <div
-                            key={ex.id}
-                            className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <button
-                                onClick={() => setGuideTarget(ex)}
-                                title="Form cues & YouTube guide"
-                                className="w-6 h-6 rounded-md bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--brand)] text-[var(--brand)] flex items-center justify-center shrink-0 cursor-pointer"
+                  return (
+                    <div
+                      key={pack.id}
+                      className={`rounded-2xl bg-[var(--surface)] p-4 flex flex-col justify-between gap-3.5 ${
+                        isCurrent
+                          ? "border-2 border-[var(--brand)]"
+                          : "border border-[var(--border)]"
+                      }`}
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h3 className="text-sm font-bold">{pack.name}</h3>
+                              <span
+                                className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${
+                                  pack.category === "mobility"
+                                    ? "bg-teal-500/15 text-teal-600 dark:text-teal-300"
+                                    : "bg-orange-500/15 text-orange-600 dark:text-orange-300"
+                                }`}
                               >
-                                <Play className="w-3 h-3 fill-current" />
-                              </button>
-                              <div className="min-w-0">
-                                <div className="font-semibold truncate">
-                                  {ex.name}
-                                </div>
-                                <div className="text-[var(--fg-muted)] truncate">
-                                  {ex.muscles}
-                                </div>
-                              </div>
+                                {pack.category === "mobility"
+                                  ? "Mobility & Stretch"
+                                  : "Strength"}
+                              </span>
+                              <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg-muted)]">
+                                {cheeky
+                                  ? pack.cheekySubtitle
+                                  : pack.politeSubtitle}
+                              </span>
                             </div>
-                            <div className="text-right font-mono tabular-nums shrink-0">
-                              <div className="font-bold">
-                                {formatUnitLabel(ex.dailyGoal, ex.unit)}/day
-                              </div>
-                              <div className="text-[var(--fg-muted)]">
-                                {formatUnitLabel(ex.perBreak, ex.unit)}/set
-                              </div>
-                            </div>
+                            <p className="text-xs text-[var(--fg-muted)] mt-1">
+                              {pack.description}
+                            </p>
                           </div>
-                        ))}
+                          {isCurrent && (
+                            <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--success)] text-white font-semibold shrink-0">
+                              Active
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {pack.groups.map((g) => (
+                            <span
+                              key={g}
+                              className="text-xs px-2 py-0.5 rounded-md bg-[var(--surface-muted)] font-medium"
+                              style={{
+                                borderLeft: `3px solid ${COLOR_SWATCH[GROUP_DEFAULT_COLOR[g]]}`,
+                              }}
+                            >
+                              {g}
+                            </span>
+                          ))}
+                        </div>
+
+                        <div className="rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] divide-y divide-[var(--border)]">
+                          {previewItems.map((ex) => (
+                            <div
+                              key={ex.id}
+                              className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <button
+                                  onClick={() => setGuideTarget(ex)}
+                                  title="Form cues & YouTube guide"
+                                  className="w-6 h-6 rounded-md bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--brand)] text-[var(--brand)] flex items-center justify-center shrink-0 cursor-pointer"
+                                >
+                                  <Play className="w-3 h-3 fill-current" />
+                                </button>
+                                <div className="min-w-0">
+                                  <div className="font-semibold truncate">
+                                    {ex.name}
+                                  </div>
+                                  <div className="text-[var(--fg-muted)] truncate">
+                                    {ex.muscles}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="text-right font-mono tabular-nums shrink-0">
+                                <div className="font-bold">
+                                  {formatUnitLabel(ex.dailyGoal, ex.unit)}/day
+                                </div>
+                                <div className="text-[var(--fg-muted)]">
+                                  {formatUnitLabel(ex.perBreak, ex.unit)}/set
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => void handleApplyPack(pack.id, false)}
+                          className="flex-1 py-1.5 px-3 rounded-lg bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-semibold cursor-pointer transition-colors"
+                        >
+                          {isCurrent
+                            ? "Active Plan"
+                            : `Use ${previewTier[0].toUpperCase() + previewTier.slice(1)} Pack`}
+                        </button>
+                        <button
+                          onClick={() => void handleApplyPack(pack.id, true)}
+                          className="px-3 py-1.5 rounded-lg bg-[var(--surface-muted)] hover:opacity-85 border border-[var(--border)] text-xs font-semibold cursor-pointer"
+                        >
+                          + Merge
+                        </button>
                       </div>
                     </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => void handleApplyPack(pack.id, false)}
-                        className="flex-1 py-1.5 px-3 rounded-lg bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-semibold cursor-pointer transition-colors"
-                      >
-                        {isCurrent
-                          ? "Active Plan"
-                          : `Use ${previewTier[0].toUpperCase() + previewTier.slice(1)} Pack`}
-                      </button>
-                      <button
-                        onClick={() => void handleApplyPack(pack.id, true)}
-                        className="px-3 py-1.5 rounded-lg bg-[var(--surface-muted)] hover:opacity-85 border border-[var(--border)] text-xs font-semibold cursor-pointer"
-                      >
-                        + Merge
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
 
             {/* Step 3: Filterable Exercise Library */}
             <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border)] pb-3">
                 <div>
                   <h3 className="text-sm font-bold">
                     Exercise Library — Mix &amp; Match
                   </h3>
                   <p className="text-xs text-[var(--fg-muted)]">
-                    Add individual movements to your active plan or watch their
-                    form guide first
+                    Add individual strength or mobility/stretch movements to
+                    your active plan or watch their form guide first
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(["All", ...MUSCLE_GROUPS] as const).map((g) => (
-                    <button
-                      key={g}
-                      onClick={() => setLibFilter(g)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
-                        libFilter === g
-                          ? "bg-[var(--brand)] text-white border-[var(--brand)]"
-                          : "bg-[var(--surface-muted)] text-[var(--fg-muted)] border-[var(--border)] hover:text-[var(--fg)]"
-                      }`}
-                    >
-                      {g}
-                    </button>
-                  ))}
+                <div className="flex flex-col items-end gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: "all", label: "All Types" },
+                        { id: "strength", label: "Strength" },
+                        { id: "mobility", label: "Mobility & Stretch" },
+                      ] as const
+                    ).map((cat) => (
+                      <button
+                        key={cat.id}
+                        onClick={() => setLibCategoryFilter(cat.id)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
+                          libCategoryFilter === cat.id
+                            ? "bg-[var(--fg)] text-[var(--bg)] border-[var(--fg)]"
+                            : "bg-[var(--surface-muted)] text-[var(--fg-muted)] border-[var(--border)] hover:text-[var(--fg)]"
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(["All", ...MUSCLE_GROUPS] as const).map((g) => (
+                      <button
+                        key={g}
+                        onClick={() => setLibFilter(g)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
+                          libFilter === g
+                            ? "bg-[var(--brand)] text-white border-[var(--brand)]"
+                            : "bg-[var(--surface-muted)] text-[var(--fg-muted)] border-[var(--border)] hover:text-[var(--fg)]"
+                        }`}
+                      >
+                        {g}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -1029,7 +1102,9 @@ export function Dashboard({ snapshot }: Props) {
                 {Object.values(EXERCISE_LIBRARY)
                   .filter(
                     (item) =>
-                      libFilter === "All" || item.muscleGroup === libFilter,
+                      (libCategoryFilter === "all" ||
+                        item.category === libCategoryFilter) &&
+                      (libFilter === "All" || item.muscleGroup === libFilter),
                   )
                   .map((item) => {
                     const inPlan = snapshot.exercises.some(
@@ -1046,9 +1121,16 @@ export function Dashboard({ snapshot }: Props) {
                             <span className="text-xs font-bold truncate">
                               {item.name}
                             </span>
-                            <span className="text-xs px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--fg-muted)] shrink-0">
-                              {item.muscleGroup}
-                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {item.category === "mobility" && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-600 dark:text-teal-300 font-semibold">
+                                  Stretch
+                                </span>
+                              )}
+                              <span className="text-xs px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--fg-muted)]">
+                                {item.muscleGroup}
+                              </span>
+                            </div>
                           </div>
                           <div className="text-xs text-[var(--fg-muted)] truncate">
                             {item.muscles}
@@ -1200,6 +1282,23 @@ export function Dashboard({ snapshot }: Props) {
                     }`}
                   >
                     {cheeky ? "Unhinged Shrimp" : "Polite HR Mode"}
+                  </button>
+                </div>
+
+                {/* Re-run Setup Wizard */}
+                <div className="pt-2.5 border-t border-[var(--border)] flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold">Quick Setup Wizard</div>
+                    <div className="text-xs text-[var(--fg-muted)]">
+                      Guided walkthrough for schedule, workouts, pill &amp; popup
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setShowWizard(true)}
+                    className="px-3 py-1 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] hover:border-[var(--brand)] text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[var(--brand)]" />
+                    <span>Run Wizard</span>
                   </button>
                 </div>
               </div>
@@ -1561,6 +1660,25 @@ export function Dashboard({ snapshot }: Props) {
                             />
                           </label>
                           <label className="flex flex-col gap-1 text-[var(--fg-muted)]">
+                            Activity Type
+                            <select
+                              value={ex.category ?? "strength"}
+                              onChange={(e) =>
+                                void handleUpdateExercise(ex.id, {
+                                  category: e.target.value as ActivityCategory,
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--fg)]"
+                            >
+                              <option value="strength">
+                                Strength &amp; Resistance
+                              </option>
+                              <option value="mobility">
+                                Mobility &amp; Stretch
+                              </option>
+                            </select>
+                          </label>
+                          <label className="flex flex-col gap-1 text-[var(--fg-muted)]">
                             Muscle Group
                             <select
                               value={ex.muscleGroup}
@@ -1593,7 +1711,7 @@ export function Dashboard({ snapshot }: Props) {
                               <option value="sec">Timed hold (seconds)</option>
                             </select>
                           </label>
-                          <label className="flex flex-col gap-1 text-[var(--fg-muted)]">
+                          <label className="flex flex-col gap-1 text-[var(--fg-muted)] sm:col-span-2">
                             Target Muscles
                             <input
                               type="text"
@@ -1651,15 +1769,28 @@ export function Dashboard({ snapshot }: Props) {
                 <div className="text-xs font-bold">
                   Create Custom Physical Activity
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
                     type="text"
                     required
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
-                    placeholder="Name (e.g., Jumping Jacks)"
+                    placeholder="Name (e.g., Jumping Jacks or Neck Rolls)"
                     className="px-3 py-1.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] text-xs outline-none focus:border-[var(--brand)]"
                   />
+                  <select
+                    value={newCategory}
+                    onChange={(e) =>
+                      setNewCategory(e.target.value as ActivityCategory)
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] text-xs outline-none focus:border-[var(--brand)]"
+                  >
+                    <option value="strength">Strength &amp; Resistance</option>
+                    <option value="mobility">Mobility &amp; Stretch</option>
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <select
                     value={newGroup}
                     onChange={(e) => setNewGroup(e.target.value as MuscleGroup)}
@@ -1752,6 +1883,23 @@ export function Dashboard({ snapshot }: Props) {
           </div>
         )}
       </main>
+
+      {/* Initial Setup / Onboarding Wizard Modal */}
+      {wizardOpen && (
+        <OnboardingWizard
+          snapshot={snapshot}
+          isRerun={showWizard}
+          onComplete={(msg) => {
+            setShowWizard(false);
+            setWizardDismissed(true);
+            notify(msg);
+          }}
+          onSkip={() => {
+            setShowWizard(false);
+            setWizardDismissed(true);
+          }}
+        />
+      )}
 
       {/* Exercise Form Guide & YouTube Video Modal */}
       <ExerciseGuideModal

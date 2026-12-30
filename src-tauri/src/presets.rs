@@ -1,15 +1,31 @@
-use crate::models::{Difficulty, Exercise, MuscleGroup, Unit};
+use crate::models::{ActivityCategory, DayWorkoutConfig, Difficulty, Exercise, MuscleGroup, Unit};
 use chrono::Weekday;
+use std::collections::HashMap;
 
-pub fn weekday_pack_id(weekday: Weekday) -> &'static str {
+pub const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+pub fn weekday_key(weekday: Weekday) -> &'static str {
     match weekday {
-        Weekday::Mon => "upper_posture",
-        Weekday::Tue => "lower_circulation",
-        Weekday::Wed => "core_spine",
-        Weekday::Thu => "upper_posture",
-        Weekday::Fri => "lower_circulation",
-        Weekday::Sat => "balanced",
-        Weekday::Sun => "office_mobility",
+        Weekday::Mon => "Mon",
+        Weekday::Tue => "Tue",
+        Weekday::Wed => "Wed",
+        Weekday::Thu => "Thu",
+        Weekday::Fri => "Fri",
+        Weekday::Sat => "Sat",
+        Weekday::Sun => "Sun",
+    }
+}
+
+pub fn pack_display_name(pack_id: &str) -> &'static str {
+    match pack_id {
+        "balanced" => "Balanced Full-Body",
+        "upper_posture" => "Upper Body & Desk Posture",
+        "core_spine" => "Core & Spine Stability",
+        "lower_circulation" => "Lower Body & Circulation",
+        "office_mobility" => "Office / No-Floor Strength",
+        "desk_mobility" => "Desk Mobility & Full-Body Stretch",
+        "neck_wrist_relief" => "Neck, Wrist & Hip Desk Relief",
+        _ => "Custom Routine",
     }
 }
 
@@ -21,10 +37,12 @@ fn scale(tier: &Difficulty, light: (u32, u32), medium: (u32, u32), hard: (u32, u
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn ex(
     id: &str,
     name: &str,
     muscle_group: MuscleGroup,
+    category: ActivityCategory,
     muscles: &str,
     unit: Unit,
     (per_break, daily_goal): (u32, u32),
@@ -37,6 +55,7 @@ fn ex(
         id: id.to_string(),
         name: name.to_string(),
         muscle_group,
+        category,
         muscles: muscles.to_string(),
         unit,
         per_break,
@@ -55,6 +74,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "pushups",
                 "Push-ups",
                 MuscleGroup::Upper,
+                ActivityCategory::Strength,
                 "Chest, Triceps, Front Delts",
                 Unit::Reps,
                 scale(tier, (10, 30), (20, 60), (25, 100)),
@@ -71,6 +91,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "chair_dips",
                 "Chair / Bench Dips",
                 MuscleGroup::Upper,
+                ActivityCategory::Strength,
                 "Triceps, Front Shoulders",
                 Unit::Reps,
                 scale(tier, (8, 24), (15, 45), (20, 80)),
@@ -87,6 +108,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "superman",
                 "Superman Hold",
                 MuscleGroup::Posture,
+                ActivityCategory::Strength,
                 "Upper & Lower Back, Glutes",
                 Unit::Sec,
                 scale(tier, (20, 60), (30, 90), (45, 180)),
@@ -103,6 +125,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "wall_angels",
                 "Wall Angels",
                 MuscleGroup::Posture,
+                ActivityCategory::Mobility,
                 "Rear Delts, Mid-Back, Shoulder Mobility",
                 Unit::Reps,
                 scale(tier, (10, 30), (15, 45), (20, 60)),
@@ -121,6 +144,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "situps",
                 "Sit-ups",
                 MuscleGroup::Core,
+                ActivityCategory::Strength,
                 "Upper & Mid Abs, Hip Flexors",
                 Unit::Reps,
                 scale(tier, (10, 30), (20, 50), (25, 100)),
@@ -137,6 +161,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "plank",
                 "Forearm Plank Hold",
                 MuscleGroup::Core,
+                ActivityCategory::Strength,
                 "Deep Transverse Core, Shoulders",
                 Unit::Sec,
                 scale(tier, (20, 60), (30, 90), (60, 180)),
@@ -153,6 +178,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "bridge",
                 "Glute Bridge Hold",
                 MuscleGroup::Posture,
+                ActivityCategory::Strength,
                 "Glutes, Hamstrings, Lower Back",
                 Unit::Sec,
                 scale(tier, (20, 60), (30, 90), (45, 180)),
@@ -169,6 +195,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "bicycle_crunches",
                 "Bicycle Crunches",
                 MuscleGroup::Core,
+                ActivityCategory::Strength,
                 "Obliques, Lower & Upper Abs",
                 Unit::Reps,
                 scale(tier, (12, 36), (20, 60), (30, 120)),
@@ -187,6 +214,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "squats",
                 "Bodyweight Squats",
                 MuscleGroup::Lower,
+                ActivityCategory::Strength,
                 "Quads, Glutes, Hips",
                 Unit::Reps,
                 scale(tier, (10, 30), (20, 60), (30, 120)),
@@ -203,6 +231,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "lunges",
                 "Alternating Lunges",
                 MuscleGroup::Lower,
+                ActivityCategory::Strength,
                 "Quads, Glutes, Hamstrings, Balance",
                 Unit::Reps,
                 scale(tier, (10, 30), (16, 48), (24, 96)),
@@ -219,6 +248,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "wall_sit",
                 "Wall Sit Hold",
                 MuscleGroup::Lower,
+                ActivityCategory::Strength,
                 "Quad Endurance, Glutes",
                 Unit::Sec,
                 scale(tier, (20, 60), (30, 90), (60, 180)),
@@ -235,6 +265,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "calf_raises",
                 "Standing Calf Raises",
                 MuscleGroup::Lower,
+                ActivityCategory::Strength,
                 "Calves, Ankle Stability, Circulation",
                 Unit::Reps,
                 scale(tier, (15, 45), (25, 75), (35, 140)),
@@ -253,6 +284,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "desk_pushups",
                 "Desk / Wall Push-ups",
                 MuscleGroup::Upper,
+                ActivityCategory::Strength,
                 "Chest, Shoulders, Triceps (Low-Sweat)",
                 Unit::Reps,
                 scale(tier, (10, 30), (20, 60), (30, 100)),
@@ -269,6 +301,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "calf_raises",
                 "Standing Calf Raises",
                 MuscleGroup::Lower,
+                ActivityCategory::Strength,
                 "Calves, Ankle Stability, Circulation",
                 Unit::Reps,
                 scale(tier, (15, 45), (25, 75), (35, 120)),
@@ -285,6 +318,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "chair_squats",
                 "Chair Sit-to-Stands",
                 MuscleGroup::Lower,
+                ActivityCategory::Strength,
                 "Glutes, Quads (Office Friendly)",
                 Unit::Reps,
                 scale(tier, (10, 30), (15, 50), (25, 100)),
@@ -301,6 +335,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "doorway_stretch",
                 "Doorway Chest Stretch",
                 MuscleGroup::Posture,
+                ActivityCategory::Mobility,
                 "Pecs, Front Shoulders, Desk Posture",
                 Unit::Sec,
                 scale(tier, (20, 60), (30, 90), (45, 135)),
@@ -314,11 +349,152 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 ],
             ),
         ],
+        "desk_mobility" => vec![
+            ex(
+                "shoulder_shrugs",
+                "Shoulder Shrugs & Rolls",
+                MuscleGroup::Upper,
+                ActivityCategory::Mobility,
+                "Upper Traps, Shoulders, Neck Tension",
+                Unit::Reps,
+                scale(tier, (10, 30), (15, 45), (20, 80)),
+                "teal",
+                "https://www.youtube.com/watch?v=JpaYwJLzElM",
+                "Workstation Exercises | Neck & Shoulder Roll",
+                &[
+                    "Sit or stand tall with arms relaxed loosely by your sides.",
+                    "Lift shoulders up toward your ears on an inhale, then roll them back and down slowly.",
+                    "Complete half your reps rolling backward, half forward, keeping your jaw unclenched.",
+                ],
+            ),
+            ex(
+                "chin_tucks",
+                "Chin Tucks & Neck Reset",
+                MuscleGroup::Posture,
+                ActivityCategory::Mobility,
+                "Deep Neck Flexors, Tech-Neck Relief",
+                Unit::Reps,
+                scale(tier, (8, 24), (12, 36), (15, 60)),
+                "violet",
+                "https://www.youtube.com/watch?v=7rnlAVhAK-8",
+                "Chin Tucks Sitting — Ask Doctor Jo",
+                &[
+                    "Sit tall looking straight ahead (don't tilt your chin up or down).",
+                    "Gently glide your chin straight backward to make a light double chin, lengthening the back of your neck.",
+                    "Hold 3–5 seconds per rep, then relax smoothly.",
+                ],
+            ),
+            ex(
+                "seated_twist",
+                "Seated Thoracic Spine Twist",
+                MuscleGroup::Core,
+                ActivityCategory::Mobility,
+                "Mid-Back Rotation, Ribcage, Spine",
+                Unit::Sec,
+                scale(tier, (20, 60), (30, 90), (45, 135)),
+                "sky",
+                "https://www.youtube.com/watch?v=pLerj04KsHw",
+                "Seated Thoracic Rotation for Spine Flexibility",
+                &[
+                    "Sit tall near the front of your chair with feet flat and hips facing forward.",
+                    "Exhale as you gently rotate your upper back and ribs to one side (light hand on backrest).",
+                    "Hold half the time on each side — rotate from the mid-back, not by yanking your lower back.",
+                ],
+            ),
+            ex(
+                "doorway_stretch",
+                "Doorway Chest Stretch",
+                MuscleGroup::Posture,
+                ActivityCategory::Mobility,
+                "Pecs, Front Shoulders, Desk Posture",
+                Unit::Sec,
+                scale(tier, (20, 60), (30, 90), (45, 135)),
+                "teal",
+                "https://www.youtube.com/watch?v=jOdUiWMfWlw",
+                "Doorway Chest Stretch — Two Ways (Pec Major & Minor)",
+                &[
+                    "Place forearms on both sides of a doorway with elbows around shoulder height (90°).",
+                    "Step one foot gently forward until you feel a comfortable chest opening.",
+                    "Keep shoulders relaxed down away from ears — no pinching in the shoulder joint.",
+                ],
+            ),
+        ],
+        "neck_wrist_relief" => vec![
+            ex(
+                "wrist_stretch",
+                "Wrist & Forearm Stretch",
+                MuscleGroup::Upper,
+                ActivityCategory::Mobility,
+                "Forearms, Wrist Flexors & Extensors (Typing Relief)",
+                Unit::Sec,
+                scale(tier, (20, 60), (30, 90), (45, 135)),
+                "teal",
+                "https://www.youtube.com/watch?v=_uINTR_7X-g",
+                "Wrist Extensor & Forearm Stretch",
+                &[
+                    "Extend one arm straight ahead at shoulder height with elbow relaxed-straight.",
+                    "Use your other hand to gently bend fingers down (and then back) until you feel a mild forearm stretch.",
+                    "Split the hold evenly across left and right wrists — never force into sharp pain.",
+                ],
+            ),
+            ex(
+                "seated_cat_cow",
+                "Seated Cat-Cow Stretch",
+                MuscleGroup::Posture,
+                ActivityCategory::Mobility,
+                "Full Spine Mobility, Lower Back, Chest",
+                Unit::Reps,
+                scale(tier, (8, 24), (12, 36), (16, 64)),
+                "violet",
+                "https://www.youtube.com/watch?v=7Tnyx5hkFwA",
+                "Seated Cat Cow Exercise: Great Computer Break",
+                &[
+                    "Sit tall away from the backrest with hands resting on your knees.",
+                    "Inhale: lift chest forward, roll shoulders back, and gently arch your upper back (Cow).",
+                    "Exhale: tuck chin slightly and round your spine smoothly toward the backrest (Cat).",
+                ],
+            ),
+            ex(
+                "figure4_stretch",
+                "Seated Figure-4 Glute Stretch",
+                MuscleGroup::Lower,
+                ActivityCategory::Mobility,
+                "Glutes, Piriformis, Outer Hips",
+                Unit::Sec,
+                scale(tier, (20, 60), (30, 90), (45, 135)),
+                "emerald",
+                "https://www.youtube.com/watch?v=2E8WWX4cOc4",
+                "Seated Figure Four Stretch for Piriformis",
+                &[
+                    "Sit upright in your chair and rest one ankle across the opposite knee (making a '4').",
+                    "Keep your spine tall and hinge gently forward at the hips until you feel a deep glute stretch.",
+                    "Switch sides halfway through the timer and breathe into tight hips.",
+                ],
+            ),
+            ex(
+                "hip_flexor_stretch",
+                "Standing Hip Flexor Stretch",
+                MuscleGroup::Lower,
+                ActivityCategory::Mobility,
+                "Hip Flexors, Psoas, Front Thighs",
+                Unit::Sec,
+                scale(tier, (20, 60), (30, 90), (45, 135)),
+                "sky",
+                "https://www.youtube.com/watch?v=tsGPYSQbZx4",
+                "Hip Flexor Stretch Lunge Position — Ask Doctor Jo",
+                &[
+                    "Take a split-stance step back behind your chair (rest one hand on desk for balance).",
+                    "Tuck your tailbone slightly under and squeeze the back glute to open the front of that hip.",
+                    "Hold upright (avoid arching your lower back), switching sides halfway through.",
+                ],
+            ),
+        ],
         _ => vec![
             ex(
                 "pushups",
                 "Push-ups",
                 MuscleGroup::Upper,
+                ActivityCategory::Strength,
                 "Chest, Triceps, Front Delts",
                 Unit::Reps,
                 scale(tier, (10, 30), (20, 50), (25, 100)),
@@ -335,6 +511,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "squats",
                 "Bodyweight Squats",
                 MuscleGroup::Lower,
+                ActivityCategory::Strength,
                 "Quads, Glutes, Hips",
                 Unit::Reps,
                 scale(tier, (10, 30), (20, 50), (30, 120)),
@@ -351,6 +528,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "situps",
                 "Sit-ups",
                 MuscleGroup::Core,
+                ActivityCategory::Strength,
                 "Upper & Mid Abs, Hip Flexors",
                 Unit::Reps,
                 scale(tier, (10, 30), (20, 50), (25, 100)),
@@ -367,6 +545,7 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
                 "bridge",
                 "Glute Bridge Hold",
                 MuscleGroup::Posture,
+                ActivityCategory::Strength,
                 "Glutes, Hamstrings, Lower Back",
                 Unit::Sec,
                 scale(tier, (20, 60), (30, 90), (45, 180)),
@@ -381,4 +560,65 @@ pub fn build_pack_exercises(pack_id: &str, tier: &Difficulty) -> Vec<Exercise> {
             ),
         ],
     }
+}
+
+pub fn build_day_config(pack_id: &str, difficulty: &Difficulty) -> DayWorkoutConfig {
+    DayWorkoutConfig {
+        label: pack_display_name(pack_id).to_string(),
+        pack_id: Some(pack_id.to_string()),
+        difficulty: difficulty.clone(),
+        exercises: build_pack_exercises(pack_id, difficulty),
+    }
+}
+
+/// Builds a 7-day customizable schedule from one of the recommended weekly rotation templates.
+pub fn build_rotation_schedule(
+    template_id: &str,
+    difficulty: &Difficulty,
+) -> HashMap<String, DayWorkoutConfig> {
+    let mapping: [(&str, &str); 7] = match template_id {
+        "alternating_mix" => [
+            ("Mon", "balanced"),
+            ("Tue", "desk_mobility"),
+            ("Wed", "upper_posture"),
+            ("Thu", "neck_wrist_relief"),
+            ("Fri", "lower_circulation"),
+            ("Sat", "desk_mobility"),
+            ("Sun", "neck_wrist_relief"),
+        ],
+        "office_zero_sweat" => [
+            ("Mon", "office_mobility"),
+            ("Tue", "desk_mobility"),
+            ("Wed", "office_mobility"),
+            ("Thu", "neck_wrist_relief"),
+            ("Fri", "office_mobility"),
+            ("Sat", "balanced"),
+            ("Sun", "desk_mobility"),
+        ],
+        "pure_mobility" => [
+            ("Mon", "desk_mobility"),
+            ("Tue", "neck_wrist_relief"),
+            ("Wed", "desk_mobility"),
+            ("Thu", "neck_wrist_relief"),
+            ("Fri", "desk_mobility"),
+            ("Sat", "office_mobility"),
+            ("Sun", "desk_mobility"),
+        ],
+        _ => [
+            // "strength_recovery" (recommended default split)
+            ("Mon", "upper_posture"),
+            ("Tue", "lower_circulation"),
+            ("Wed", "desk_mobility"),
+            ("Thu", "core_spine"),
+            ("Fri", "balanced"),
+            ("Sat", "neck_wrist_relief"),
+            ("Sun", "desk_mobility"),
+        ],
+    };
+
+    let mut schedule = HashMap::new();
+    for (day, pack_id) in mapping {
+        schedule.insert(day.to_string(), build_day_config(pack_id, difficulty));
+    }
+    schedule
 }
