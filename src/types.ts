@@ -45,6 +45,7 @@ export interface ActivityLog {
   amount: number;
   time: string;
   timestamp: number;
+  category?: ActivityCategory | null;
 }
 
 export interface DayRecord {
@@ -53,6 +54,7 @@ export interface DayRecord {
   breaksTaken: number;
   snoozed: number;
   skipped: number;
+  fullCrown?: boolean;
 }
 
 export interface Settings {
@@ -68,6 +70,9 @@ export interface Settings {
   floatingPillEnabled: boolean;
   pillPosition?: [number, number] | null;
   onboardingCompleted: boolean;
+  updateChecksEnabled: boolean;
+  dismissedUpdateVersion?: string | null;
+  dismissedRecapKey?: string | null;
 }
 
 export interface ActivePreset {
@@ -96,6 +101,9 @@ export interface RuntimeSnapshot {
   today: DayRecord;
   recentDays: DaySummary[];
   streakDays: number;
+  weeklyStreakWeeks: number;
+  thisWeekActiveDays: number;
+  fullSpineCrowns: number;
   overallPct: number;
   mode: TimerMode;
   secondsRemaining: number;
@@ -104,4 +112,30 @@ export interface RuntimeSnapshot {
   roastSeed: number;
   autostartEnabled: boolean;
   idleSeconds: number;
+  appVersion: string;
+  platformOs: string;
+  platformArch: string;
+}
+
+export type RecapPeriod =
+  | "this_week"
+  | "last_week"
+  | "this_month"
+  | "last_month"
+  | "this_year"
+  | "all_time";
+
+export type ShareAspectRatio = "square" | "landscape" | "portrait";
+export type ShareCardTheme = "crustacean" | "clean";
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseUrl: string;
+  downloadUrl: string;
+  assetName: string | null;
+  platformLabel: string;
+  publishedAt: string | null;
+  highlights: string[];
 }

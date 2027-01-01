@@ -2,7 +2,7 @@ mod models;
 mod popup;
 mod presets;
 
-use chrono::{Datelike, Duration, Local};
+use chrono::{Datelike, Duration, Local, NaiveDate};
 use models::{
     ActivePreset, ActivityLog, DayRecord, DaySummary, DayWorkoutConfig, Difficulty, Exercise,
     PersistedState, PersistedTimer, RuntimeSnapshot, Settings, TimerMode,
@@ -16,6 +16,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_opener::OpenerExt;
 
 const TRAY_ID: &str = "unshrimp-tray";
 const TIMER_PERSIST_INTERVAL_SECS: u32 = 5;
@@ -243,6 +244,87 @@ fn pick_suggested_exercise(exercises: &[Exercise], record: &DayRecord) -> Option
         .map(|ex| ex.id.clone())
 }
 
+fn is_day_active(rec: &DayRecord) -> bool {
+    !rec.logs.is_empty() || rec.breaks_taken > 0
+}
+
+/// Computes (weekly_streak_weeks, this_week_active_days, full_spine_crowns).
+/// A week counts toward the weekly rhythm streak when it has at least 3 active days (Mon–Sun),
+/// so weekends off, travel, or movie nights never punish your momentum.
+fn compute_weekly_rhythm_and_crowns(
+    history: &HashMap<String, DayRecord>,
+    current_exercises: &[Exercise],
+    now_date: NaiveDate,
+) -> (u32, u32, u32) {
+    let mut full_spine_crowns: u32 = 0;
+    let mut week_active_counts: HashMap<NaiveDate, u32> = HashMap::new();
+
+    for (date_str, rec) in history {
+        if rec.full_crown || compute_overall_pct(current_exercises, rec) >= 100 {
+            full_spine_crowns += 1;
+        }
+        if is_day_active(rec) {
+            if let Ok(d) = NaiveDate::parse_from_str(date_str, "%Y-%m-%d") {
+                let offset = d.weekday().num_days_from_monday() as i64;
+                let monday = d - Duration::days(offset);
+                *week_active_counts.entry(monday).or_insert(0) += 1;
+            }
+        }
+    }
+
+    let current_monday = now_date - Duration::days(now_date.weekday().num_days_from_monday() as i64);
+    let this_week_active_days = *week_active_counts.get(&current_monday).unwrap_or(&0);
+
+    let mut weekly_streak_weeks: u32 = 0;
+    let mut cursor_monday = if this_week_active_days >= 3 {
+        current_monday
+    } else {
+        current_monday - Duration::days(7)
+    };
+
+    for _ in 0..260 {
+        let count = *week_active_counts.get(&cursor_monday).unwrap_or(&0);
+        if count >= 3 {
+            weekly_streak_weeks += 1;
+            cursor_monday -= Duration::days(7);
+        } else {
+            break;
+        }
+    }
+
+    (weekly_streak_weeks, this_week_active_days, full_spine_crowns)
+}
+
+fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if b == b'=' {
+            break;
+        }
+        let val: u32 = match b {
+            b'A'..=b'Z' => (b - b'A') as u32,
+            b'a'..=b'z' => (b - b'a' + 26) as u32,
+            b'0'..=b'9' => (b - b'0' + 52) as u32,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return Err("Invalid base64 image payload".to_string()),
+        };
+        buf = (buf << 6) | val;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    Ok(out)
+}
+
 impl AppCore {
     fn persist_now(&mut self) {
         let today = today_key();
@@ -366,6 +448,13 @@ impl AppCore {
             }
         }
 
+        let (weekly_streak_weeks, this_week_active_days, full_spine_crowns) =
+            compute_weekly_rhythm_and_crowns(
+                &self.persisted.history,
+                &self.persisted.exercises,
+                now_date,
+            );
+
         let autostart_enabled = app.autolaunch().is_enabled().unwrap_or(false);
 
         RuntimeSnapshot {
@@ -378,6 +467,9 @@ impl AppCore {
             today: today_rec,
             recent_days,
             streak_days,
+            weekly_streak_weeks,
+            this_week_active_days,
+            full_spine_crowns,
             overall_pct,
             mode: self.mode.clone(),
             seconds_remaining: self.seconds_remaining,
@@ -386,6 +478,9 @@ impl AppCore {
             roast_seed: self.roast_seed,
             autostart_enabled,
             idle_seconds: self.idle_seconds,
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            platform_os: std::env::consts::OS.to_string(),
+            platform_arch: std::env::consts::ARCH.to_string(),
         }
     }
 }
@@ -775,11 +870,16 @@ fn log_activity(
             amount: amount.max(1),
             time: now.format("%I:%M %p").to_string(),
             timestamp: now.timestamp_millis(),
+            category: Some(ex.category),
         };
 
         let today = today_key();
+        let exercises_snapshot = core.persisted.exercises.clone();
         if let Some(rec) = core.persisted.history.get_mut(&today) {
             rec.logs.insert(0, entry);
+            if compute_overall_pct(&exercises_snapshot, rec) >= 100 {
+                rec.full_crown = true;
+            }
         }
         core.persist_now();
         core.snapshot(&app)
@@ -797,8 +897,10 @@ fn delete_log(
     let snap = {
         let mut core = state.0.lock().unwrap();
         let today = today_key();
+        let exercises_snapshot = core.persisted.exercises.clone();
         if let Some(rec) = core.persisted.history.get_mut(&today) {
             rec.logs.retain(|l| l.id != log_id);
+            rec.full_crown = compute_overall_pct(&exercises_snapshot, rec) >= 100;
         }
         core.persist_now();
         core.snapshot(&app)
@@ -1117,6 +1219,63 @@ fn toggle_floating_pill(app: AppHandle) -> RuntimeSnapshot {
 #[tauri::command]
 fn reset_pill_position(app: AppHandle) -> RuntimeSnapshot {
     reset_pill_position_internal(&app)
+}
+
+#[tauri::command]
+fn get_history(state: State<'_, SharedState>) -> HashMap<String, DayRecord> {
+    let core = state.0.lock().unwrap();
+    core.persisted.history.clone()
+}
+
+#[tauri::command]
+fn save_recap_png(
+    app: AppHandle,
+    filename: String,
+    png_base64: String,
+) -> Result<String, String> {
+    let clean_name: String = filename
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_' || *c == '.')
+        .collect();
+    let trimmed = clean_name.trim_matches('.');
+    let safe_name = if trimmed.is_empty() {
+        "unshrimp-recap.png".to_string()
+    } else if trimmed.ends_with(".png") {
+        trimmed.to_string()
+    } else {
+        format!("{trimmed}.png")
+    };
+
+    let bytes = decode_base64(&png_base64)?;
+    if bytes.len() < 8 || &bytes[0..8] != b"\x89PNG\r\n\x1a\n" {
+        return Err("Invalid PNG image bytes".to_string());
+    }
+
+    let dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().desktop_dir())
+        .or_else(|_| app.path().app_data_dir())
+        .map_err(|e| format!("Could not resolve Downloads directory: {e}"))?;
+
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not prepare directory: {e}"))?;
+
+    let mut target = dir.join(&safe_name);
+    if target.exists() {
+        let stem = safe_name.trim_end_matches(".png");
+        let stamp = Local::now().format("%H%M%S");
+        target = dir.join(format!("{stem}-{stamp}.png"));
+    }
+
+    fs::write(&target, &bytes).map_err(|e| format!("Could not write PNG file: {e}"))?;
+    Ok(target.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn reveal_saved_file(app: AppHandle, path: String) -> Result<(), String> {
+    app.opener()
+        .reveal_item_in_dir(PathBuf::from(path))
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1495,6 +1654,9 @@ pub fn run() {
             set_autostart,
             toggle_floating_pill,
             reset_pill_position,
+            get_history,
+            save_recap_png,
+            reveal_saved_file,
             quit_app
         ])
         .build(tauri::generate_context!())
@@ -1584,6 +1746,7 @@ mod tests {
             amount: 50,
             time: "10:00 AM".to_string(),
             timestamp: 1,
+            category: Some(ActivityCategory::Strength),
         });
         assert_eq!(compute_overall_pct(&exercises, &day), 25);
         let next = pick_suggested_exercise(&exercises, &day);
@@ -1621,5 +1784,60 @@ mod tests {
         let (lmode, lsecs) = restore_timer(Some(&saved), 45, "2026-12-29", now + 7200);
         assert_eq!(lmode, TimerMode::Working);
         assert_eq!(lsecs, 45 * 60);
+    }
+
+    #[test]
+    fn weekly_rhythm_and_crowns_ignore_off_days() {
+        let exercises = presets::build_pack_exercises("balanced", &Difficulty::Light);
+        let mut history = HashMap::new();
+
+        // Week of 2026-12-14 (Mon): Mon, Wed, Fri active -> qualifies (3 days)
+        for d in ["2026-12-14", "2026-12-16", "2026-12-18"] {
+            history.insert(
+                d.to_string(),
+                DayRecord {
+                    date: d.to_string(),
+                    breaks_taken: 2,
+                    full_crown: d == "2026-12-14",
+                    ..Default::default()
+                },
+            );
+        }
+
+        // Week of 2026-12-21 (Mon): Mon, Tue, Thu active -> qualifies (3 days)
+        for d in ["2026-12-21", "2026-12-22", "2026-12-24"] {
+            history.insert(
+                d.to_string(),
+                DayRecord {
+                    date: d.to_string(),
+                    breaks_taken: 1,
+                    full_crown: d == "2026-12-24",
+                    ..Default::default()
+                },
+            );
+        }
+
+        // Current week of 2026-12-28 (Mon): only Tue active so far (1 day) -> previous 2-week streak stays intact!
+        history.insert(
+            "2026-12-29".to_string(),
+            DayRecord {
+                date: "2026-12-29".to_string(),
+                breaks_taken: 1,
+                ..Default::default()
+            },
+        );
+
+        let now = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+        let (weeks, this_wk, crowns) = compute_weekly_rhythm_and_crowns(&history, &exercises, now);
+        assert_eq!(weeks, 2);
+        assert_eq!(this_wk, 1);
+        assert_eq!(crowns, 2);
+    }
+
+    #[test]
+    fn decode_base64_validates_and_decodes() {
+        assert_eq!(decode_base64("SGVsbG8=").unwrap(), b"Hello");
+        assert_eq!(decode_base64("dW5zaHJpbXA=").unwrap(), b"unshrimp");
+        assert!(decode_base64("not!valid@base64").is_err());
     }
 }

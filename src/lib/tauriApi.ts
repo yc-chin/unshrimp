@@ -4,6 +4,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { buildPackExercises, buildRotationSchedule } from "../data/presets";
 import type {
   ActivePreset,
+  DayRecord,
   DayWorkoutConfig,
   Difficulty,
   Exercise,
@@ -51,6 +52,9 @@ function ensureBrowserMock(): RuntimeSnapshot {
       floatingPillEnabled: true,
       pillPosition: null,
       onboardingCompleted: false,
+      updateChecksEnabled: true,
+      dismissedUpdateVersion: null,
+      dismissedRecapKey: null,
     },
     activePreset: {
       packId: "balanced",
@@ -68,6 +72,7 @@ function ensureBrowserMock(): RuntimeSnapshot {
       breaksTaken: 0,
       snoozed: 0,
       skipped: 0,
+      fullCrown: false,
     },
     recentDays: [
       {
@@ -80,6 +85,9 @@ function ensureBrowserMock(): RuntimeSnapshot {
       },
     ],
     streakDays: 0,
+    weeklyStreakWeeks: 0,
+    thisWeekActiveDays: 0,
+    fullSpineCrowns: 0,
     overallPct: 0,
     mode: "working",
     secondsRemaining: 45 * 60,
@@ -88,6 +96,9 @@ function ensureBrowserMock(): RuntimeSnapshot {
     roastSeed: 0,
     autostartEnabled: true,
     idleSeconds: 0,
+    appVersion: "0.5.0",
+    platformOs: "linux",
+    platformArch: "x86_64",
   };
   return browserMockState;
 }
@@ -367,6 +378,34 @@ export const api = {
     s.settings.pillPosition = null;
     s.settings.floatingPillEnabled = true;
     return recalcBrowserMock(s);
+  },
+  async getHistory(): Promise<Record<string, DayRecord>> {
+    if (isTauriRuntime()) {
+      return invoke<Record<string, DayRecord>>("get_history");
+    }
+    const s = ensureBrowserMock();
+    return { [s.today.date]: structuredClone(s.today) };
+  },
+  async saveRecapPng(filename: string, dataUrl: string): Promise<string> {
+    const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+    if (isTauriRuntime()) {
+      return invoke<string>("save_recap_png", {
+        filename,
+        pngBase64: base64,
+      });
+    }
+    const link = document.createElement("a");
+    link.href = dataUrl;
+    link.download = filename.endsWith(".png") ? filename : `${filename}.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    return link.download;
+  },
+  async revealSavedFile(path: string): Promise<void> {
+    if (isTauriRuntime()) {
+      await invoke("reveal_saved_file", { path });
+    }
   },
   async subscribeState(
     handler: (snap: RuntimeSnapshot) => void,

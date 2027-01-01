@@ -1,24 +1,31 @@
 import {
+  ArrowUpCircle,
   Bell,
   Briefcase,
   Check,
   ChevronDown,
   ChevronUp,
+  Crown,
+  Download,
   Dumbbell,
+  ExternalLink,
   Flame,
   Megaphone,
   Pause,
   Play,
   Plus,
+  RefreshCw,
   RotateCcw,
   Sliders,
   Sparkles,
   Trash2,
+  Trophy,
   Volume2,
   VolumeX,
   Wind,
+  X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ABSURD_NEWS_TICKER,
   CHEEKY_LOG_REACTIONS,
@@ -34,23 +41,33 @@ import {
   formatMMSS,
   formatUnitLabel,
 } from "../data/presets";
+import { detectPendingRecap } from "../lib/achievements";
 import { playChime } from "../lib/audio";
-import { api } from "../lib/tauriApi";
+import { api, openExternalUrl } from "../lib/tauriApi";
+import {
+  checkForLatestEdition,
+  loadCachedUpdateInfo,
+  shouldRunAutoUpdateCheck,
+} from "../lib/updater";
 import type {
   ActivityCategory,
+  DayRecord,
   Difficulty,
   Exercise,
   MuscleGroup,
   PopupCorner,
+  RecapPeriod,
   RuntimeSnapshot,
   Unit,
+  UpdateInfo,
 } from "../types";
+import { AchievementsTab } from "./AchievementsTab";
 import { ExerciseGuideModal, type GuideTarget } from "./ExerciseGuideModal";
 import { OnboardingWizard } from "./OnboardingWizard";
 import { SpineCurvatureCard } from "./SpineCurvatureCard";
 import { WeeklySchedulePlanner } from "./WeeklySchedulePlanner";
 
-type TabId = "goals" | "presets" | "settings";
+type TabId = "goals" | "presets" | "settings" | "achievements";
 
 interface Props {
   snapshot: RuntimeSnapshot;
@@ -58,6 +75,16 @@ interface Props {
 
 export function Dashboard({ snapshot }: Props) {
   const [tab, setTab] = useState<TabId>("goals");
+  const [achievementsInitialPeriod, setAchievementsInitialPeriod] =
+    useState<RecapPeriod>("this_month");
+  const [history, setHistory] = useState<Record<string, DayRecord>>(() => ({
+    [snapshot.today.date]: snapshot.today,
+  }));
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(() =>
+    loadCachedUpdateInfo(snapshot.appVersion),
+  );
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [previewTier, setPreviewTier] = useState<Difficulty>(
     snapshot.activePreset.difficulty,
   );
@@ -95,6 +122,85 @@ export function Dashboard({ snapshot }: Props) {
     }, 3000);
   };
 
+  // Load full history on demand & whenever today's activity count changes
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .getHistory()
+      .then((h) => {
+        if (!cancelled) setHistory(h);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    snapshot.today.date,
+    snapshot.today.logs.length,
+    snapshot.today.breaksTaken,
+    tab,
+  ]);
+
+  // Quiet background check for newer editions of Unshrimp (at most once every 12h)
+  useEffect(() => {
+    if (!snapshot.settings.updateChecksEnabled) return;
+    if (!shouldRunAutoUpdateCheck()) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void checkForLatestEdition({
+        currentVersion: snapshot.appVersion,
+        platformOs: snapshot.platformOs,
+        platformArch: snapshot.platformArch,
+      })
+        .then((info) => {
+          if (!cancelled) {
+            setUpdateInfo(info);
+            setUpdateError(null);
+          }
+        })
+        .catch(() => {
+          // Stay silent on background offline checks
+        });
+    }, 2500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    snapshot.settings.updateChecksEnabled,
+    snapshot.appVersion,
+    snapshot.platformOs,
+    snapshot.platformArch,
+  ]);
+
+  const handleCheckUpdates = async (manual = false) => {
+    setCheckingUpdate(true);
+    setUpdateError(null);
+    try {
+      const info = await checkForLatestEdition({
+        currentVersion: snapshot.appVersion,
+        platformOs: snapshot.platformOs,
+        platformArch: snapshot.platformArch,
+      });
+      setUpdateInfo(info);
+      if (manual) {
+        notify(
+          info.hasUpdate
+            ? `Unshrimp v${info.latestVersion} is available to download!`
+            : `You're up to date on Unshrimp v${info.currentVersion}`,
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setUpdateError(msg);
+      if (manual) notify("Could not reach GitHub to check for updates");
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
   const doneByExercise = useMemo(() => {
     const map = new Map<string, number>();
     for (const log of snapshot.today.logs) {
@@ -108,6 +214,21 @@ export function Dashboard({ snapshot }: Props) {
       (ex) => (doneByExercise.get(ex.id) ?? 0) >= ex.dailyGoal,
     ).length;
   }, [snapshot.exercises, doneByExercise]);
+
+  const pendingRecap = useMemo(
+    () =>
+      detectPendingRecap(
+        history,
+        snapshot.exercises,
+        snapshot.settings.dismissedRecapKey,
+      ),
+    [history, snapshot.exercises, snapshot.settings.dismissedRecapKey],
+  );
+
+  const showUpdateBanner = Boolean(
+    updateInfo?.hasUpdate &&
+      snapshot.settings.dismissedUpdateVersion !== updateInfo.latestVersion,
+  );
 
   const cheeky = snapshot.settings.cheekyMode;
   const activePack = PRESET_PACKS.find(
@@ -316,18 +437,28 @@ export function Dashboard({ snapshot }: Props) {
                   { id: "goals", label: cheeky ? "Spine HQ" : "Daily Goals" },
                   { id: "presets", label: "Presets & Library" },
                   { id: "settings", label: "Settings" },
+                  { id: "achievements", label: "Achievements" },
                 ] as const
               ).map((item) => (
                 <button
                   key={item.id}
                   onClick={() => setTab(item.id)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
                     tab === item.id
                       ? "bg-[var(--surface)] text-[var(--fg)] shadow-sm"
                       : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
                   }`}
                 >
-                  {item.label}
+                  {item.id === "achievements" && (
+                    <Trophy className="w-3 h-3 text-[var(--brand)]" />
+                  )}
+                  <span>{item.label}</span>
+                  {item.id === "settings" && updateInfo?.hasUpdate && (
+                    <span
+                      title={`New edition v${updateInfo.latestVersion} available`}
+                      className="w-1.5 h-1.5 rounded-full bg-[var(--brand)]"
+                    />
+                  )}
                 </button>
               ))}
             </nav>
@@ -405,6 +536,99 @@ export function Dashboard({ snapshot }: Props) {
 
       {/* Main Content */}
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+        {/* Newer Edition Available Notification Banner */}
+        {showUpdateBanner && updateInfo && (
+          <div className="rounded-2xl bg-[var(--surface)] border-2 border-[var(--brand)] p-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <ArrowUpCircle className="w-5 h-5 text-[var(--brand)] shrink-0 mt-0.5" />
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-extrabold">
+                    {cheeky
+                      ? `Fresh Molt Available: Unshrimp v${updateInfo.latestVersion}!`
+                      : `New Edition Available: Unshrimp v${updateInfo.latestVersion}`}
+                  </span>
+                  <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-[var(--brand-soft)] text-[var(--brand)] font-semibold">
+                    v{updateInfo.currentVersion} → v{updateInfo.latestVersion}
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--fg-muted)] truncate">
+                  {updateInfo.highlights[0] ??
+                    "A newer installer is ready on GitHub. Your saved logs & settings stay intact when updating."}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={() => void openExternalUrl(updateInfo.downloadUrl)}
+                className="px-3 py-1.5 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download ({updateInfo.platformLabel.split(" ")[0]})</span>
+              </button>
+              <button
+                onClick={() => void openExternalUrl(updateInfo.releaseUrl)}
+                className="px-2.5 py-1.5 rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] hover:border-[var(--brand)] text-xs font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <span>What&apos;s New</span>
+                <ExternalLink className="w-3 h-3" />
+              </button>
+              <button
+                onClick={() =>
+                  void patchSettings({
+                    dismissedUpdateVersion: updateInfo.latestVersion,
+                  })
+                }
+                aria-label="Dismiss update notification"
+                title="Dismiss for this version (still available in Settings)"
+                className="p-1.5 rounded-lg text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--surface-muted)] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Periodic Weekly / Monthly Recap Touchpoint Banner */}
+        {tab === "goals" && pendingRecap && (
+          <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-[var(--brand-soft)] text-[var(--brand)] flex items-center justify-center shrink-0">
+                <Trophy className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold">
+                  {cheeky ? pendingRecap.titleCheeky : pendingRecap.titlePolite}
+                </div>
+                <div className="text-xs text-[var(--fg-muted)] truncate">
+                  {pendingRecap.summary}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={() => {
+                  setAchievementsInitialPeriod(pendingRecap.period);
+                  setTab("achievements");
+                  void patchSettings({ dismissedRecapKey: pendingRecap.key });
+                }}
+                className="px-3 py-1.5 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-bold cursor-pointer"
+              >
+                View &amp; Share →
+              </button>
+              <button
+                onClick={() =>
+                  void patchSettings({ dismissedRecapKey: pendingRecap.key })
+                }
+                aria-label="Dismiss recap"
+                className="p-1.5 rounded-lg text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--surface-muted)] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Absurd Ergonomic Breaking News Strip (Unhinged Mode Only) */}
         {cheeky && (
           <button
@@ -440,20 +664,30 @@ export function Dashboard({ snapshot }: Props) {
                 cheeky={cheeky}
               />
 
-              {/* Muscle Group Balance + 7-Day Streak */}
+              {/* Muscle Group Balance + Weekly Rhythm & Crowns */}
               <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 flex flex-col justify-between gap-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[var(--fg-muted)]">
                     {cheeky ? "Vertebrate Coverage" : "Muscle Balance"}
                   </span>
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-[var(--brand)]">
+                  <button
+                    onClick={() => setTab("achievements")}
+                    title="Weekly rhythm (3+ active days/wk) & Full Spine Crowns — click for Achievements"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--brand)] hover:underline cursor-pointer"
+                  >
                     <Flame className="w-3.5 h-3.5" />
-                    {cheeky
-                      ? snapshot.streakDays > 0
-                        ? `${snapshot.streakDays}d Anti-Prawn`
-                        : "0d · Freshly Boiled"
-                      : `${snapshot.streakDays}d streak`}
-                  </span>
+                    <span>
+                      {snapshot.weeklyStreakWeeks > 0
+                        ? `${snapshot.weeklyStreakWeeks}w rhythm`
+                        : `${snapshot.thisWeekActiveDays}/3d this wk`}
+                    </span>
+                    {snapshot.fullSpineCrowns > 0 && (
+                      <span className="inline-flex items-center gap-0.5 text-yellow-600 dark:text-yellow-400">
+                        <Crown className="w-3 h-3" />
+                        {snapshot.fullSpineCrowns}
+                      </span>
+                    )}
+                  </button>
                 </div>
 
                 <div className="grid grid-cols-2 gap-1.5">
@@ -1303,6 +1537,131 @@ export function Dashboard({ snapshot }: Props) {
                 </div>
               </div>
 
+              {/* App Updates & Newer Editions */}
+              <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 space-y-3">
+                <div className="border-b border-[var(--border)] pb-2.5 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ArrowUpCircle className="w-4 h-4 text-[var(--brand)]" />
+                    <div>
+                      <h2 className="text-sm font-bold">
+                        App Updates &amp; Editions
+                      </h2>
+                      <p className="text-xs text-[var(--fg-muted)]">
+                        Installed: Unshrimp v{snapshot.appVersion}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    disabled={checkingUpdate}
+                    onClick={() => void handleCheckUpdates(true)}
+                    className="px-2.5 py-1 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] hover:border-[var(--brand)] text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <RefreshCw
+                      className={`w-3 h-3 ${checkingUpdate ? "animate-spin" : ""}`}
+                    />
+                    <span>{checkingUpdate ? "Checking…" : "Check Now"}</span>
+                  </button>
+                </div>
+
+                {/* Auto-check toggle */}
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold">
+                      Notify About Newer Editions
+                    </div>
+                    <div className="text-xs text-[var(--fg-muted)]">
+                      Checks GitHub Releases quietly so you never miss updates
+                    </div>
+                  </div>
+                  <button
+                    onClick={() =>
+                      void patchSettings({
+                        updateChecksEnabled: !snapshot.settings.updateChecksEnabled,
+                      })
+                    }
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer shrink-0 ${
+                      snapshot.settings.updateChecksEnabled
+                        ? "bg-[var(--brand)] text-white"
+                        : "bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg-muted)]"
+                    }`}
+                  >
+                    {snapshot.settings.updateChecksEnabled ? "Enabled" : "Off"}
+                  </button>
+                </div>
+
+                {/* Update status / download box */}
+                {updateError && (
+                  <div className="rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] p-2.5 text-xs text-[var(--fg-muted)]">
+                    Could not check for updates ({updateError}). You can always
+                    check{" "}
+                    <button
+                      onClick={() =>
+                        void openExternalUrl(
+                          "https://github.com/yc-chin/unshrimp/releases/latest",
+                        )
+                      }
+                      className="text-[var(--brand)] font-semibold hover:underline cursor-pointer"
+                    >
+                      GitHub Releases
+                    </button>{" "}
+                    directly.
+                  </div>
+                )}
+
+                {updateInfo?.hasUpdate ? (
+                  <div className="rounded-xl bg-[var(--brand-soft)] border border-[var(--brand)]/40 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold">
+                        Unshrimp v{updateInfo.latestVersion} is ready!
+                      </span>
+                      <span className="text-[11px] font-mono font-semibold text-[var(--brand)]">
+                        {updateInfo.platformLabel}
+                      </span>
+                    </div>
+                    {updateInfo.highlights.length > 0 && (
+                      <ul className="space-y-1 text-[11px] text-[var(--fg)]/85 list-disc pl-4">
+                        {updateInfo.highlights.slice(0, 3).map((item, i) => (
+                          <li key={i} className="leading-snug">
+                            {item}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        onClick={() => void openExternalUrl(updateInfo.downloadUrl)}
+                        className="px-3 py-1.5 rounded-lg bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download v{updateInfo.latestVersion}</span>
+                      </button>
+                      <button
+                        onClick={() => void openExternalUrl(updateInfo.releaseUrl)}
+                        className="px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--brand)] text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>All Installers</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  updateInfo && (
+                    <div className="rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                      <span className="text-[var(--fg-muted)]">
+                        You&apos;re on the latest edition (v
+                        {updateInfo.currentVersion}).
+                      </span>
+                      <button
+                        onClick={() => void openExternalUrl(updateInfo.releaseUrl)}
+                        className="text-[var(--brand)] font-semibold hover:underline cursor-pointer shrink-0"
+                      >
+                        Releases ↗
+                      </button>
+                    </div>
+                  )
+                )}
+              </div>
+
               {/* Interval & Corner Popup */}
               <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 space-y-4">
                 <div className="border-b border-[var(--border)] pb-2.5">
@@ -1881,6 +2240,19 @@ export function Dashboard({ snapshot }: Props) {
               </form>
             </div>
           </div>
+        )}
+
+        {/* ======================================================= */}
+        {/* TAB 4: CUMULATIVE ACHIEVEMENTS, RECAPS & SHAREABLE CARD */}
+        {/* ======================================================= */}
+        {tab === "achievements" && (
+          <AchievementsTab
+            snapshot={snapshot}
+            history={history}
+            initialPeriod={achievementsInitialPeriod}
+            cheeky={cheeky}
+            onNotify={notify}
+          />
         )}
       </main>
 

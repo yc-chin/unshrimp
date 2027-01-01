@@ -61,6 +61,8 @@ Scroll down to the **Assets** section on that page and pick the file for your sy
 
 ## ✨ Everyday Tips
 
+- **Achievements, Real-World Recaps & Shareable Cards (4th Tab):** View your cumulative weekly, monthly, yearly, and all-time totals translated into global real-world comparisons (e.g., lifting compact cars or climbing the Eiffel Tower), earn **Weekly Rhythm** and **Full Spine Crown** badges without getting punished for off-days, and export offline **Square / Landscape / Portrait** PNG recap cards.
+- **Built-in Update Notifications:** Unshrimp quietly checks GitHub Releases for newer editions and offers a 1-click download button matched to your computer (or check manually under **Settings → App Updates & Editions**).
 - **4-Step Quick Setup Wizard:** On first launch, Unshrimp guides you through choosing your vibe (*Unhinged Shrimp* or *Polite HR*), break & snooze lengths, workout style, popup corner, and always-visible mini timer pill. You can re-run it anytime under **Settings → Run Wizard**.
 - **Strength or Mobility & Stretch — plus Custom Weekly Schedules:** Open **Presets & Library** to choose between **Strength & Resistance** packs or gentle **Mobility & Stretch** packs (*Desk Mobility & Stretch*, *Neck, Shoulders & Wrists Relief*), pick a recommended weekly rotation, or customize every weekday (**Mon–Sun**) individually.
 - **Mini Floating Timer Pill:** Keep your live countdown, progress ring, and daily `%` always visible on screen (especially handy on Windows). Drag it anywhere, or hide/show it anytime in **Settings** or the system tray menu.

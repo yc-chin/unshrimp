@@ -89,6 +89,8 @@ pub struct ActivityLog {
     pub amount: u32,
     pub time: String,
     pub timestamp: i64,
+    #[serde(default)]
+    pub category: Option<ActivityCategory>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -99,6 +101,8 @@ pub struct DayRecord {
     pub breaks_taken: u32,
     pub snoozed: u32,
     pub skipped: u32,
+    #[serde(default)]
+    pub full_crown: bool,
 }
 
 fn default_true() -> bool {
@@ -124,6 +128,12 @@ pub struct Settings {
     pub pill_position: Option<(i32, i32)>,
     #[serde(default)]
     pub onboarding_completed: bool,
+    #[serde(default = "default_true")]
+    pub update_checks_enabled: bool,
+    #[serde(default)]
+    pub dismissed_update_version: Option<String>,
+    #[serde(default)]
+    pub dismissed_recap_key: Option<String>,
 }
 
 impl Default for Settings {
@@ -141,6 +151,9 @@ impl Default for Settings {
             floating_pill_enabled: true,
             pill_position: None,
             onboarding_completed: false,
+            update_checks_enabled: true,
+            dismissed_update_version: None,
+            dismissed_recap_key: None,
         }
     }
 }
@@ -215,6 +228,9 @@ pub struct RuntimeSnapshot {
     pub today: DayRecord,
     pub recent_days: Vec<DaySummary>,
     pub streak_days: u32,
+    pub weekly_streak_weeks: u32,
+    pub this_week_active_days: u32,
+    pub full_spine_crowns: u32,
     pub overall_pct: u32,
     pub mode: TimerMode,
     pub seconds_remaining: u32,
@@ -223,4 +239,7 @@ pub struct RuntimeSnapshot {
     pub roast_seed: u32,
     pub autostart_enabled: bool,
     pub idle_seconds: u64,
+    pub app_version: String,
+    pub platform_os: String,
+    pub platform_arch: String,
 }
